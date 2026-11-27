@@ -73,6 +73,43 @@ public sealed class DownloadJobRunnerTests
         Assert.Equal("1", result.Skipped[0].Chapter.ChapterId);
     }
 
+    [Fact]
+    public async Task Retry_skipped_reruns_the_skipped_chapter()
+    {
+        var runner = new DownloadJobRunner();
+        var attempts = 0;
+
+        var first = await runner.RunAsync(
+            CreateChapters(1),
+            (_, _) =>
+            {
+                attempts++;
+                throw new InvalidOperationException("temporary");
+            },
+            (_, _) => Task.CompletedTask,
+            progress: null,
+            CancellationToken.None);
+
+        Assert.Single(first.Skipped);
+        Assert.Equal(3, attempts);
+
+        attempts = 0;
+        var retry = await runner.RunAsync(
+            first.Skipped.Select(s => s.Chapter).ToList(),
+            (chapter, _) =>
+            {
+                attempts++;
+                return Task.FromResult(Content(chapter));
+            },
+            (_, _) => Task.CompletedTask,
+            progress: null,
+            CancellationToken.None);
+
+        Assert.Equal(1, retry.Completed);
+        Assert.Empty(retry.Skipped);
+        Assert.Equal(1, attempts);
+    }
+
     private static List<ChapterRef> CreateChapters(int count) =>
         Enumerable.Range(1, count).Select(i => new ChapterRef
         {

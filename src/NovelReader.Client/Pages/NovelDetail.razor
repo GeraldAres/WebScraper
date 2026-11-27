@@ -1,4 +1,5 @@
 @page "/novels/{SourceName}/{Id}"
+@page "/novel/{SourceName}/{Id}"
 @using NovelReader.Client.Data
 @using NovelReader.Client.Downloads
 @inject ResolvedNovelCache Cache
@@ -94,6 +95,13 @@ else
             {
                 <p class="text-sm text-red-700 dark:text-red-400" role="alert">@_rangeError</p>
             }
+            @if (_interruptedJobs.Count > 0)
+            {
+                <div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950" role="status">
+                    <p class="font-medium">Previous download interrupted</p>
+                    <p class="mt-1">The download was stopped by a reload or closed tab. No resume is attempted automatically.</p>
+                </div>
+            }
             @if (_busy || _progress is not null)
             {
                 <ProgressBar Value="@(_progress?.Current ?? 0)" Max="@Math.Max(1, _progress?.Total ?? 1)" Label="@ProgressLabel" />
@@ -152,6 +160,7 @@ else
     private bool _loading = true;
     private DownloadProgress? _progress;
     private DownloadJobResult? _result;
+    private IReadOnlyList<StoredJob> _interruptedJobs = [];
 
     private ChapterRef? SelectedChapter =>
         _novel?.Chapters.FirstOrDefault(c => c.ChapterId == _selectedId);
@@ -178,6 +187,9 @@ else
                 var saved = await Store.GetChaptersForNovelAsync(storedId);
                 _downloadedIds = saved.Select(c => c.ChapterId).ToHashSet();
             }
+            _interruptedJobs = (await Store.GetJobsForNovelAsync(storedId))
+                .Where(j => j.Status == "interrupted")
+                .ToList();
         }
         catch (JSException)
         {

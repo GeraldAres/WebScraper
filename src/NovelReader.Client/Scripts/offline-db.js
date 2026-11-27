@@ -24,10 +24,23 @@ function db() {
 
 export async function init() {
     await db();
+    await markRunningJobsInterrupted();
     if (navigator.storage && navigator.storage.persist) {
         try {
             await navigator.storage.persist();
         } catch {
+        }
+
+        async function markRunningJobsInterrupted() {
+            const database = await db();
+            const jobs = await database.getAll('jobs');
+            for (const job of jobs) {
+                if (job.status === 'running') {
+                    job.status = 'interrupted';
+                    job.finishedUtc = new Date().toISOString();
+                    await database.put('jobs', job);
+                }
+            }
         }
     }
 }
@@ -69,4 +82,8 @@ export async function getJob(id) {
 export async function getJobsForNovel(novelId) {
     const all = await (await db()).getAll('jobs');
     return all.filter((job) => job.novelId === novelId);
+}
+
+export async function getAllJobs() {
+    return (await db()).getAll('jobs');
 }

@@ -1,9 +1,11 @@
-const CACHE = 'wnor-shell-v1';
+const CACHE = 'wnor-shell-v2';
 const SHELL = [
     '/',
     '/css/app.css',
     '/js/app.js',
     '/js/offline-db.js',
+    '/js/app.js',
+    '/_framework/blazor.web.js',
     '/manifest.webmanifest',
     '/offline.html',
     '/icons/icon.svg',
@@ -59,9 +61,31 @@ self.addEventListener('fetch', function (event) {
                 return cached;
             }
             if (event.request.mode === 'navigate') {
-                return (await cache.match('/offline.html')) || (await cache.match('/'));
+                return (await cache.match('/')) || (await cache.match('/offline.html'));
             }
             throw err;
         }
+    })());
+});
+
+self.addEventListener('message', function (event) {
+    if (event.data?.type !== 'CACHE_RESOURCES' || !Array.isArray(event.data.urls)) {
+        return;
+    }
+
+    event.waitUntil((async function () {
+        const cache = await caches.open(CACHE);
+        await Promise.all(event.data.urls.map(async function (value) {
+            try {
+                const url = new URL(value, self.location.origin);
+                if (url.origin === self.location.origin) {
+                    const response = await fetch(url.toString());
+                    if (response.ok) {
+                        await cache.put(url.toString(), response.clone());
+                    }
+                }
+            } catch (err) {
+            }
+        }));
     })());
 });

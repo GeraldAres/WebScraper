@@ -38,7 +38,7 @@ public sealed class PoliteSourceHttpClient : ISourceHttpClient
         url = _guard.EnsureAllowedUrl(url);
         await EnsureDnsSafeAsync(url, cancellationToken);
         await _robots.EnsureAllowedAsync(url, cancellationToken);
-        await _rateLimiter.WaitAsync(url.IdnHost, cancellationToken);
+        using var hostLease = await _rateLimiter.AcquireAsync(url.IdnHost, cancellationToken);
 
         var client = _httpClientFactory.CreateClient("scraping");
         using var request = new HttpRequestMessage(HttpMethod.Get, url);

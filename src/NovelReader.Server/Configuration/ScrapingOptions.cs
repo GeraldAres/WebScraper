@@ -13,6 +13,8 @@ public sealed class ScrapingOptions
 
     public int MaxConcurrencyPerHost { get; set; } = 1;
 
+    public int RobotsTimeoutMs { get; set; } = 5000;
+
     public int MaxRedirects { get; set; } = 5;
 
     public string[] AllowedHosts { get; set; } =

@@ -13,7 +13,7 @@
     <link rel="icon" href="@Assets["icons/icon.svg"]" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="@Assets["icons/icon-192.png"]" />
     <ImportMap />
-    <HeadOutlet @rendermode="InteractiveWebAssembly" />
+    <HeadOutlet @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" />
     <script>
         (function () {
             try {
@@ -26,7 +26,7 @@
 </head>
 
 <body>
-    <Routes @rendermode="InteractiveWebAssembly" />
+    <Routes @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
     <script src="@Assets["js/app.js"]"></script>
 </body>

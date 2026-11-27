@@ -70,6 +70,20 @@ public sealed class OfflineStore : IAsyncDisposable
         await _module!.InvokeVoidAsync("putJob", job);
     }
 
+    public async Task<IReadOnlyList<StoredJob>> GetAllJobsAsync()
+    {
+        await EnsureAsync();
+        var jobs = await _module!.InvokeAsync<StoredJob[]>("getAllJobs");
+        return jobs ?? [];
+    }
+
+    public async Task<IReadOnlyList<StoredJob>> GetJobsForNovelAsync(string novelId)
+    {
+        await EnsureAsync();
+        var jobs = await _module!.InvokeAsync<StoredJob[]>("getJobsForNovel", novelId);
+        return jobs ?? [];
+    }
+
     private async Task EnsureAsync()
     {
         if (!_initialized)

@@ -14,7 +14,7 @@ public sealed class HostRateLimiter
         _options = options.Value;
     }
 
-    public async Task WaitAsync(string host, CancellationToken cancellationToken)
+    public async Task<IDisposable> AcquireAsync(string host, CancellationToken cancellationToken)
     {
         var gate = _gates.GetOrAdd(host, _ => new HostGate(Math.Max(1, _options.MaxConcurrencyPerHost)));
         await gate.Semaphore.WaitAsync(cancellationToken);
@@ -22,18 +22,29 @@ public sealed class HostRateLimiter
         {
             var now = DateTime.UtcNow;
             var delay = TimeSpan.FromMilliseconds(_options.PerHostDelayMs + Random.Shared.Next(0, Math.Max(0, _options.JitterMs) + 1));
-            var waitUntil = gate.NextAllowedUtc;
-            var remaining = waitUntil - now;
+            var remaining = gate.NextAllowedUtc - now;
             if (remaining > TimeSpan.Zero)
             {
                 await Task.Delay(remaining, cancellationToken);
             }
 
             gate.NextAllowedUtc = DateTime.UtcNow + delay;
+            return new HostLease(gate.Semaphore);
         }
-        finally
+        catch
         {
             gate.Semaphore.Release();
+            throw;
+        }
+    }
+
+    private sealed class HostLease(SemaphoreSlim semaphore) : IDisposable
+    {
+        private SemaphoreSlim? _semaphore = semaphore;
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _semaphore, null)?.Release();
         }
     }
 

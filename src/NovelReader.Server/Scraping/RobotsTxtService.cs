@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
 using Microsoft.Extensions.Options;
 using NovelReader.Server.Configuration;
 using NovelReader.Server.Security;
@@ -49,27 +50,72 @@ public sealed class RobotsTxtService : IRobotsTxtChecker
 
         var robotsUrl = new Uri($"{origin}/robots.txt");
         _guard.EnsureAllowedUrl(robotsUrl);
-        await _rateLimiter.WaitAsync(url.IdnHost, cancellationToken);
-
-        var client = _httpClientFactory.CreateClient("scraping");
-        using var response = await client.GetAsync(robotsUrl, cancellationToken);
-        RobotsTxtRules rules;
-        if (response.StatusCode == HttpStatusCode.NotFound || response.StatusCode == HttpStatusCode.Gone)
+        try
         {
-            rules = new RobotsTxtRules();
+            var addresses = await Dns.GetHostAddressesAsync(url.IdnHost, cancellationToken);
+            _guard.EnsureResolvedAddressesArePublic(addresses);
         }
-        else if (!response.IsSuccessStatusCode)
+        catch (UrlNotAllowedException)
         {
-            _logger.LogWarning("robots.txt for {Origin} returned {Status}; allowing with empty rules", origin, (int)response.StatusCode);
-            rules = new RobotsTxtRules();
+            throw;
         }
-        else
+        catch (Exception ex)
         {
-            var text = await response.Content.ReadAsStringAsync(cancellationToken);
-            rules = RobotsTxtRules.Parse(text, _options.UserAgent);
+            throw new RobotsDisallowedException($"robots.txt could not be resolved safely for {origin}: {ex.Message}");
         }
 
-        _cache.TryAdd(origin, rules);
-        return rules;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1000, _options.RobotsTimeoutMs)));
+
+        try
+        {
+            using var hostLease = await _rateLimiter.AcquireAsync(url.IdnHost, timeout.Token);
+            var client = _httpClientFactory.CreateClient("scraping");
+            using var response = await client.GetAsync(robotsUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            {
+                var emptyRules = new RobotsTxtRules();
+                _cache.TryAdd(origin, emptyRules);
+                return emptyRules;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning(
+                    "robots.txt for {Origin} returned {Status}; blocking conservatively",
+                    origin,
+                    (int)response.StatusCode);
+                throw new RobotsDisallowedException(
+                    $"robots.txt returned HTTP {(int)response.StatusCode}; fetching is blocked conservatively.");
+            }
+
+            var text = await response.Content.ReadAsStringAsync(timeout.Token);
+            var rules = RobotsTxtRules.Parse(text, _options.UserAgent);
+            _cache.TryAdd(origin, rules);
+            return rules;
+        }
+        catch (RobotsDisallowedException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new RobotsDisallowedException($"robots.txt timed out for {origin}; fetching is blocked conservatively.");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(ex, "robots.txt request to {Origin} was unreachable; blocking conservatively", origin);
+            throw new RobotsDisallowedException($"robots.txt is unreachable for {origin}; fetching is blocked conservatively.");
+        }
+        catch (SocketException ex)
+        {
+            _logger.LogWarning(ex, "robots.txt request to {Origin} failed; blocking conservatively", origin);
+            throw new RobotsDisallowedException($"robots.txt is unreachable for {origin}; fetching is blocked conservatively.");
+        }
     }
 }

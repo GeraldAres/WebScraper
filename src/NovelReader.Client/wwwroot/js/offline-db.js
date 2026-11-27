@@ -250,10 +250,22 @@ function db() {
 }
 async function init() {
   await db();
+  await markRunningJobsInterrupted();
   if (navigator.storage && navigator.storage.persist) {
     try {
       await navigator.storage.persist();
     } catch {
+    }
+    async function markRunningJobsInterrupted2() {
+      const database = await db();
+      const jobs = await database.getAll("jobs");
+      for (const job of jobs) {
+        if (job.status === "running") {
+          job.status = "interrupted";
+          job.finishedUtc = (/* @__PURE__ */ new Date()).toISOString();
+          await database.put("jobs", job);
+        }
+      }
     }
   }
 }
@@ -286,7 +298,11 @@ async function getJobsForNovel(novelId) {
   const all = await (await db()).getAll("jobs");
   return all.filter((job) => job.novelId === novelId);
 }
+async function getAllJobs() {
+  return (await db()).getAll("jobs");
+}
 export {
+  getAllJobs,
   getAllNovels,
   getChapter,
   getChaptersForNovel,

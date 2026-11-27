@@ -30,6 +30,8 @@ Try a public Gutenberg book such as `https://www.gutenberg.org/ebooks/84`.
 
 Hosts are allowlisted (`gutenberg.org` / `www.gutenberg.org`). Private and loopback addresses are rejected. Requests are serialized per host (default 1.5s + jitter) and checked against `robots.txt`.
 
+Robots handling is fail-closed: a missing `404` or `410` is treated as "no rules"; unreachable hosts, DNS failures, timeouts, 5xx responses, redirects, and other indeterminate responses block scraping. The `robots.txt` request itself uses the same allowlist and DNS SSRF guard as source requests.
+
 ## Tests
 
 ```bash
