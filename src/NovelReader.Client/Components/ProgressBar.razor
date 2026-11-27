@@ -1,0 +1,30 @@
+<div class="w-full">
+    <div class="h-2 overflow-hidden rounded-full bg-stone-200 dark:bg-zinc-800"
+         role="progressbar"
+         aria-valuemin="0"
+         aria-valuemax="100"
+         aria-valuenow="@Percent"
+         aria-label="@Label">
+        <div class="h-full rounded-full bg-teal-700 transition-[width] dark:bg-teal-400" style="width: @(Percent)%"></div>
+    </div>
+    @if (ShowLabel)
+    {
+        <p class="mt-1 text-sm text-stone-600 dark:text-stone-400">@Label · @Percent%</p>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public double Value { get; set; }
+
+    [Parameter]
+    public double Max { get; set; } = 1;
+
+    [Parameter]
+    public string Label { get; set; } = "Progress";
+
+    [Parameter]
+    public bool ShowLabel { get; set; } = true;
+
+    public int Percent => Max <= 0 ? 0 : Math.Clamp((int)Math.Round(Value / Max * 100), 0, 100);
+}

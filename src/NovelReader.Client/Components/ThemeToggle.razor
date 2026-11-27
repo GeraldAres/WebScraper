@@ -1,0 +1,26 @@
+@inject ThemeService Theme
+
+<fieldset>
+    <legend class="text-sm font-medium">Appearance</legend>
+    <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        @foreach (var option in Options)
+        {
+            var selected = Theme.Preference == option.Value;
+            <button type="button"
+                    class="min-h-11 rounded-lg border px-3 text-sm font-medium hover:bg-stone-100 dark:hover:bg-zinc-800 @(selected ? "border-teal-700 bg-teal-50 text-teal-900 dark:border-teal-400 dark:bg-teal-950 dark:text-teal-100" : "border-stone-300 dark:border-zinc-700")"
+                    aria-pressed="@selected"
+                    @onclick="() => Theme.SetAsync(option.Value)">
+                @option.Label
+            </button>
+        }
+    </div>
+</fieldset>
+
+@code {
+    private static readonly (ThemePreference Value, string Label)[] Options =
+    [
+        (ThemePreference.System, "System"),
+        (ThemePreference.Light, "Light"),
+        (ThemePreference.Dark, "Dark")
+    ];
+}

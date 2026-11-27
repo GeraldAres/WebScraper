@@ -1,0 +1,91 @@
+<div class="flex h-full min-h-0 flex-col">
+    <label for="chapter-filter" class="sr-only">Filter chapters</label>
+    <input id="chapter-filter"
+           @ref="_filter"
+           class="min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+           placeholder="Filter chapters"
+           value="@Filter"
+           @oninput="OnFilter"
+           @onkeydown="OnKey" />
+    @if (Filtered.Count == 0)
+    {
+        <p class="mt-4 text-sm text-stone-600 dark:text-stone-400">No chapters to show.</p>
+    }
+    else
+    {
+        <ul class="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto">
+            @foreach (var chapter in Filtered)
+            {
+                var active = chapter.Id == ActiveId;
+                var downloaded = DownloadedIds.Contains(chapter.Id);
+                var itemClass = $"flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm hover:bg-stone-100 dark:hover:bg-zinc-800 {(active ? "bg-teal-50 font-medium text-teal-800 dark:bg-teal-950 dark:text-teal-200" : "")}";
+                <li>
+                    @if (SelectOnly)
+                    {
+                        <button type="button" class="@itemClass" @onclick="() => OnSelect.InvokeAsync(chapter.Id)">
+                            <span>@chapter.Title</span>
+                            @if (downloaded)
+                            {
+                                <span class="text-xs font-normal text-teal-700 dark:text-teal-300">Saved</span>
+                            }
+                        </button>
+                    }
+                    else
+                    {
+                        <a href="@chapter.Href" class="@itemClass">
+                            <span>@chapter.Title</span>
+                            @if (downloaded)
+                            {
+                                <span class="text-xs font-normal text-teal-700 dark:text-teal-300">Saved</span>
+                            }
+                        </a>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<ChapterListItem> Chapters { get; set; } = [];
+
+    [Parameter]
+    public string? ActiveId { get; set; }
+
+    [Parameter]
+    public bool SelectOnly { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnSelect { get; set; }
+
+    [Parameter]
+    public IReadOnlySet<string> DownloadedIds { get; set; } = new HashSet<string>();
+
+    public string Filter { get; private set; } = "";
+
+    private ElementReference _filter;
+
+    private IReadOnlyList<ChapterListItem> Filtered =>
+        string.IsNullOrWhiteSpace(Filter)
+            ? Chapters
+            : Chapters.Where(c => c.Title.Contains(Filter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    public ValueTask FocusFilterAsync() => _filter.FocusAsync();
+
+    private void OnFilter(ChangeEventArgs e) => Filter = e.Value?.ToString() ?? "";
+
+    private void OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            Filter = "";
+        }
+        else if (e.Key == "/")
+        {
+            // handled by parent reader
+        }
+    }
+
+    public sealed record ChapterListItem(string Id, string Title, string Href);
+}

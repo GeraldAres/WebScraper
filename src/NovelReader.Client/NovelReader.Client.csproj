@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>NovelReader.Client</RootNamespace>
+    <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
+    <StaticWebAssetProjectMode>Default</StaticWebAssetProjectMode>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <NpmInstallStamp>$(MSBuildThisFileDirectory)obj\npm-install.stamp</NpmInstallStamp>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
+    <ProjectReference Include="..\NovelReader.Shared\NovelReader.Shared.csproj" />
+  </ItemGroup>
+
+  <Target Name="NpmInstall" BeforeTargets="BuildTailwindCss" Inputs="package.json" Outputs="$(NpmInstallStamp)">
+    <Exec Command="npm install" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+    <Touch Files="$(NpmInstallStamp)" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="BuildTailwindCss" BeforeTargets="ResolveStaticWebAssetsInputs;BeforeBuild">
+    <MakeDir Directories="$(MSBuildThisFileDirectory)wwwroot\css" />
+    <Exec Command="npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --minify" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+  </Target>
+
+  <Target Name="BundleOfflineDb" AfterTargets="NpmInstall" BeforeTargets="ResolveStaticWebAssetsInputs;BeforeBuild">
+    <MakeDir Directories="$(MSBuildThisFileDirectory)wwwroot\js" />
+    <Exec Command="npx esbuild Scripts/offline-db.js --bundle --format=esm --outfile=wwwroot/js/offline-db.js" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+  </Target>
+
+</Project>

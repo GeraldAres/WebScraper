@@ -1,0 +1,18 @@
+{
+  "name": "novel-reader-client",
+  "private": true,
+  "description": "Local Tailwind CLI build for the Blazor client. No runtime CDN.",
+  "scripts": {
+    "css:build": "npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --minify",
+    "css:watch": "npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --watch",
+    "js:build": "npx esbuild Scripts/offline-db.js --bundle --format=esm --outfile=wwwroot/js/offline-db.js"
+  },
+  "dependencies": {
+    "idb": "^8.0.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.17",
+    "esbuild": "^0.25.12",
+    "tailwindcss": "^4.1.17"
+  }
+}

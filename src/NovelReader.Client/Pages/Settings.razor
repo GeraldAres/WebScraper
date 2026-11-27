@@ -1,0 +1,22 @@
+@page "/settings"
+
+<PageTitle>Settings · @AppInfo.ShortName</PageTitle>
+<PageHeader Title="Settings" Subtitle="Preferences stay in this browser." />
+
+<div class="max-w-xl space-y-8">
+    <ThemeToggle />
+
+    <section>
+        <h2 class="text-sm font-medium">About</h2>
+        <p class="mt-2 text-sm text-stone-600 dark:text-stone-400">
+            @AppInfo.Name version @AppInfo.Version. Public-domain sources only. Novels are stored in IndexedDB on this device.
+        </p>
+    </section>
+
+    <section>
+        <h2 class="text-sm font-medium">Install</h2>
+        <p class="mt-2 text-sm text-stone-600 dark:text-stone-400">
+            This app is a PWA. Use your browser’s install prompt to add it to your home screen or desktop for offline reading.
+        </p>
+    </section>
+</div>

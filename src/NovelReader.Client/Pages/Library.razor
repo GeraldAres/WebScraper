@@ -1,0 +1,61 @@
+@page "/"
+@using NovelReader.Client.Data
+@inject OfflineStore Store
+
+<PageTitle>Library · @AppInfo.ShortName</PageTitle>
+<PageHeader Title="Library" Subtitle="Novels saved on this device. Nothing is stored on the server." />
+
+@if (_loading)
+{
+    <p class="text-sm text-stone-600 dark:text-stone-400">Loading library…</p>
+}
+else if (_novels.Count == 0)
+{
+    <EmptyState Title="Your library is empty"
+                Message="Add a public-domain novel from Gutenberg, then download chapters to keep them offline."
+                ActionHref="/add"
+                ActionText="Add a novel" />
+}
+else
+{
+    <div class="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+        @foreach (var novel in _novels)
+        {
+            <NovelCard Title="@novel.Title"
+                       Author="@novel.Author"
+                       CoverUrl="@novel.CoverUrl"
+                       Href="@($"/novels/{novel.SourceName}/{novel.SourceId}")"
+                       Progress="@novel.Progress" />
+        }
+    </div>
+}
+
+@code {
+    private List<StoredNovel> _novels = [];
+    private bool _loading = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            await Store.InitializeAsync();
+            _novels = (await Store.GetAllNovelsAsync())
+                .OrderByDescending(n => n.AddedUtc)
+                .ToList();
+        }
+        catch (JSException)
+        {
+            _novels = [];
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+}

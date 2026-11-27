@@ -1,0 +1,89 @@
+@page "/add"
+@inject HttpClient Http
+@inject NavigationManager Nav
+@inject ResolvedNovelCache Cache
+
+<PageTitle>Add Novel · @AppInfo.ShortName</PageTitle>
+<PageHeader Title="Add Novel" Subtitle="Paste a Project Gutenberg book URL. Only public Gutenberg pages are fetched." />
+
+<form class="max-w-xl space-y-4" @onsubmit="OnSubmitAsync" @onsubmit:preventDefault>
+    <div>
+        <label for="novel-url" class="block text-sm font-medium">Novel URL</label>
+        <input id="novel-url"
+               type="url"
+               inputmode="url"
+               autocomplete="url"
+               class="mt-1 min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-base dark:border-zinc-700 dark:bg-zinc-900"
+               placeholder="https://www.gutenberg.org/ebooks/84"
+               disabled="@_busy"
+               @bind="_url"
+               @bind:event="oninput" />
+        @if (_error is not null)
+        {
+            <p class="mt-2 text-sm text-red-700 dark:text-red-400" role="alert">@_error</p>
+        }
+    </div>
+    <button type="submit"
+            disabled="@_busy"
+            class="inline-flex min-h-11 items-center justify-center rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60 dark:bg-teal-500 dark:text-zinc-950 dark:hover:bg-teal-400">
+        @(_busy ? "Looking up…" : "Look up novel")
+    </button>
+</form>
+
+<section class="mt-10 max-w-xl">
+    <h2 class="text-lg font-semibold">Local import</h2>
+    <p class="mt-2 text-sm text-stone-600 dark:text-stone-400">EPUB and TXT import will be added in Phase 4. Files stay in this browser only.</p>
+</section>
+
+@code {
+    private string _url = "";
+    private string? _error;
+    private bool _busy;
+
+    private async Task OnSubmitAsync()
+    {
+        _error = null;
+        if (string.IsNullOrWhiteSpace(_url))
+        {
+            _error = "Enter a novel URL.";
+            return;
+        }
+
+        if (!Uri.TryCreate(_url.Trim(), UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            _error = "Enter a valid http or https URL.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/novels/resolve", new ResolveNovelRequest { Url = uri.ToString() });
+            if (!response.IsSuccessStatusCode)
+            {
+                var problem = await response.Content.ReadFromJsonAsync<ApiProblem>();
+                _error = problem?.Detail ?? problem?.Title ?? "The novel could not be resolved.";
+                return;
+            }
+
+            var resolved = await response.Content.ReadFromJsonAsync<ResolveNovelResponse>();
+            if (resolved is null)
+            {
+                _error = "The server returned an empty response.";
+                return;
+            }
+
+            Cache.Set(resolved);
+            Nav.NavigateTo($"/novels/{resolved.Metadata.SourceName}/{resolved.Metadata.SourceId}");
+        }
+        catch (HttpRequestException)
+        {
+            _error = "You appear to be offline, or the server could not be reached.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

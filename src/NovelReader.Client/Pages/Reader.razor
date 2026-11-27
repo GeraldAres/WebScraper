@@ -1,0 +1,169 @@
+@page "/read/{SourceName}/{NovelId}/{ChapterId?}"
+@using NovelReader.Client.Data
+@inject OfflineStore Store
+@inject NavigationManager Nav
+@inject NetworkStatusService Network
+
+<PageTitle>@(_chapter?.Title ?? "Reader") · @AppInfo.ShortName</PageTitle>
+
+@if (_missing)
+{
+    <EmptyState Title="Chapter not saved"
+                Message="Download this chapter from the novel page first. The reader only opens copies stored in this browser."
+                ActionHref="@($"/novels/{SourceName}/{NovelId}")"
+                ActionText="Open novel" />
+}
+else
+{
+    <div class="relative" tabindex="0" @onkeydown="OnKey">
+        <div class="sticky top-14 z-20 -mx-4 mb-4 flex min-h-14 items-center gap-2 border-b border-stone-200 bg-stone-50/95 px-4 backdrop-blur lg:top-0 dark:border-zinc-800 dark:bg-zinc-950/95">
+            <button type="button"
+                    class="inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm hover:bg-stone-100 lg:hidden dark:hover:bg-zinc-800"
+                    aria-label="Open chapter list"
+                    @onclick="() => _drawerOpen = true">
+                Chapters
+            </button>
+            <a href="@($"/novels/{SourceName}/{NovelId}")" class="hidden min-h-11 items-center rounded-lg px-3 text-sm hover:bg-stone-100 lg:inline-flex dark:hover:bg-zinc-800">Novel</a>
+            <span class="hidden min-w-0 flex-1 truncate text-sm lg:inline">@_chapter?.Title</span>
+            <div class="ml-auto flex items-center gap-2">
+                <OfflineBadge IsOnline="Network.IsOnline" />
+                <button type="button"
+                        class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm hover:bg-stone-100 disabled:opacity-50 dark:hover:bg-zinc-800"
+                        disabled="@(_previous is null)"
+                        @onclick="GoPrevious">
+                    Previous
+                </button>
+                <button type="button"
+                        class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm hover:bg-stone-100 disabled:opacity-50 dark:hover:bg-zinc-800"
+                        disabled="@(_next is null)"
+                        @onclick="GoNext">
+                    Next
+                </button>
+            </div>
+        </div>
+
+        <div class="flex gap-8">
+            <aside class="hidden w-72 shrink-0 lg:block">
+                <h2 class="mb-3 text-sm font-semibold">Chapters</h2>
+                <ChapterList @ref="_chapterList" Chapters="_chapters" ActiveId="@ChapterId" DownloadedIds="_downloaded" />
+            </aside>
+            <article class="reader-prose mx-auto min-w-0 max-w-prose font-serif text-lg leading-8 text-stone-800 dark:text-stone-200">
+                <h1 class="mb-4 font-sans text-2xl font-semibold text-stone-900 dark:text-stone-50">@(_chapter?.Title ?? "Chapter")</h1>
+                @((MarkupString)(_chapter?.Html ?? "<p></p>"))
+            </article>
+        </div>
+    </div>
+}
+
+@if (_drawerOpen)
+{
+    <div class="fixed inset-0 z-50 lg:hidden">
+        <button type="button" class="absolute inset-0 bg-black/50" aria-label="Close chapter list" @onclick="CloseDrawer"></button>
+        <div class="absolute inset-y-0 right-0 flex w-80 max-w-[90vw] flex-col bg-white p-4 shadow-xl dark:bg-zinc-900">
+            <div class="mb-3 flex items-center justify-between">
+                <h2 class="font-semibold">Chapters</h2>
+                <button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-stone-100 dark:hover:bg-zinc-800" aria-label="Close chapter list" @onclick="CloseDrawer">✕</button>
+            </div>
+            <ChapterList Chapters="_chapters" ActiveId="@ChapterId" DownloadedIds="_downloaded" />
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public string SourceName { get; set; } = "";
+
+    [Parameter]
+    public string NovelId { get; set; } = "";
+
+    [Parameter]
+    public string? ChapterId { get; set; }
+
+    private bool _drawerOpen;
+    private bool _missing;
+    private ChapterList? _chapterList;
+    private StoredChapter? _chapter;
+    private StoredChapter? _previous;
+    private StoredChapter? _next;
+    private List<ChapterList.ChapterListItem> _chapters = [];
+    private HashSet<string> _downloaded = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            await Store.InitializeAsync();
+            var novelKey = StoredNovel.MakeId(SourceName, NovelId);
+            var novel = await Store.GetNovelAsync(novelKey);
+            var saved = (await Store.GetChaptersForNovelAsync(novelKey))
+                .OrderBy(c => c.Index)
+                .ThenBy(c => c.ChapterId, StringComparer.Ordinal)
+                .ToList();
+            _downloaded = saved.Select(c => c.ChapterId).ToHashSet();
+            _chapters = (novel?.Chapters ?? [])
+                .Select(c => new ChapterList.ChapterListItem(c.ChapterId, c.Title, $"/read/{SourceName}/{NovelId}/{c.ChapterId}"))
+                .ToList();
+
+            if (saved.Count == 0)
+            {
+                _missing = true;
+                return;
+            }
+
+            var currentId = ChapterId ?? saved[0].ChapterId;
+            _chapter = saved.FirstOrDefault(c => c.ChapterId == currentId);
+            _missing = _chapter is null;
+            if (_chapter is not null)
+            {
+                var index = saved.FindIndex(c => c.ChapterId == _chapter.ChapterId);
+                _previous = index > 0 ? saved[index - 1] : null;
+                _next = index >= 0 && index < saved.Count - 1 ? saved[index + 1] : null;
+                if (ChapterId is null)
+                {
+                    Nav.NavigateTo($"/read/{SourceName}/{NovelId}/{_chapter.ChapterId}", replace: true);
+                }
+            }
+        }
+        catch (JSException)
+        {
+            _missing = true;
+        }
+    }
+
+    private void GoPrevious()
+    {
+        if (_previous is not null)
+        {
+            Nav.NavigateTo($"/read/{SourceName}/{NovelId}/{_previous.ChapterId}");
+        }
+    }
+
+    private void GoNext()
+    {
+        if (_next is not null)
+        {
+            Nav.NavigateTo($"/read/{SourceName}/{NovelId}/{_next.ChapterId}");
+        }
+    }
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "Escape":
+                CloseDrawer();
+                break;
+            case "ArrowLeft":
+                GoPrevious();
+                break;
+            case "ArrowRight":
+                GoNext();
+                break;
+            case "/" when _chapterList is not null:
+                await _chapterList.FocusFilterAsync();
+                break;
+        }
+    }
+
+    private void CloseDrawer() => _drawerOpen = false;
+}

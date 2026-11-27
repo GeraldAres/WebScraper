@@ -1,0 +1,33 @@
+<NavLink href="@Href"
+         Match="Match"
+         class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-stone-700 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-zinc-800"
+         ActiveClass="bg-teal-50 text-teal-800 hover:bg-teal-50 dark:bg-teal-950 dark:text-teal-200 dark:hover:bg-teal-950"
+         @onclick="HandleClick">
+    <NavIcon Name="@Icon" />
+    <span>@Text</span>
+</NavLink>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Href { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Icon { get; set; } = "";
+
+    [Parameter]
+    public NavLinkMatch Match { get; set; } = NavLinkMatch.Prefix;
+
+    [Parameter]
+    public EventCallback OnNavigate { get; set; }
+
+    private async Task HandleClick()
+    {
+        if (OnNavigate.HasDelegate)
+        {
+            await OnNavigate.InvokeAsync();
+        }
+    }
+}
