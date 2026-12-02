@@ -26,7 +26,7 @@
 
   <Target Name="BundleOfflineDb" AfterTargets="NpmInstall" BeforeTargets="ResolveStaticWebAssetsInputs;BeforeBuild">
     <MakeDir Directories="$(MSBuildThisFileDirectory)wwwroot\js" />
-    <Exec Command="npx esbuild Scripts/offline-db.js --bundle --format=esm --outfile=wwwroot/js/offline-db.js" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+    <Exec Command="npm run js:build" WorkingDirectory="$(MSBuildThisFileDirectory)" />
   </Target>
 
 </Project>

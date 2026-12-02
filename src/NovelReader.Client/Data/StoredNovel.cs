@@ -12,14 +12,21 @@ public sealed class StoredNovel
     public string? CoverUrl { get; set; }
     public required string SourceUrl { get; set; }
     public string? Language { get; set; }
+    public string? AttributionTitle { get; set; }
+    public string? AttributionUrl { get; set; }
+    public string? AttributionLicense { get; set; }
     public int ChapterCount { get; set; }
     public int DownloadedCount { get; set; }
+    public int LastReadIndex { get; set; } = -1;
+    public bool IsLocalImport { get; set; }
     public DateTimeOffset AddedUtc { get; set; }
     public List<ChapterRef> Chapters { get; set; } = [];
 
     public static string MakeId(string sourceName, string sourceId) => $"{sourceName}:{sourceId}";
 
-    public double Progress => ChapterCount <= 0 ? 0 : (double)DownloadedCount / ChapterCount;
+    public double Progress => ChapterCount <= 0 || LastReadIndex < 0
+        ? 0
+        : (double)(LastReadIndex + 1) / ChapterCount;
 
     public ResolveNovelResponse ToResolved() => new()
     {
@@ -31,7 +38,10 @@ public sealed class StoredNovel
             Author = Author,
             CoverUrl = CoverUrl,
             SourceUrl = SourceUrl,
-            Language = Language
+            Language = Language,
+            AttributionTitle = AttributionTitle,
+            AttributionUrl = AttributionUrl,
+            AttributionLicense = AttributionLicense
         },
         Chapters = Chapters
     };
@@ -49,8 +59,12 @@ public sealed class StoredNovel
             CoverUrl = meta.CoverUrl,
             SourceUrl = meta.SourceUrl,
             Language = meta.Language,
+            AttributionTitle = meta.AttributionTitle,
+            AttributionUrl = meta.AttributionUrl,
+            AttributionLicense = meta.AttributionLicense,
             ChapterCount = resolved.Chapters.Count,
             DownloadedCount = downloadedCount,
+            LastReadIndex = -1,
             AddedUtc = DateTimeOffset.UtcNow,
             Chapters = resolved.Chapters.ToList()
         };

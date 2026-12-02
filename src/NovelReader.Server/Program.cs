@@ -5,6 +5,7 @@ using NovelReader.Server.Configuration;
 using NovelReader.Server.Endpoints;
 using NovelReader.Server.Scraping;
 using NovelReader.Server.Scraping.Gutenberg;
+using NovelReader.Server.Scraping.Wikisource;
 using NovelReader.Server.Security;
 using NovelReader.Shared.Contracts;
 
@@ -15,6 +16,7 @@ builder.Logging.AddJsonConsole();
 builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
 
 builder.Services.Configure<ScrapingOptions>(builder.Configuration.GetSection(ScrapingOptions.SectionName));
+builder.Services.Configure<GenericArticleSourceOptions>(builder.Configuration.GetSection(GenericArticleSourceOptions.SectionName));
 builder.Services.AddProblemDetails();
 builder.Services.AddRazorComponents()
     .AddInteractiveWebAssemblyComponents();
@@ -32,6 +34,13 @@ builder.Services.AddSingleton<HostRateLimiter>();
 builder.Services.AddSingleton<IRobotsTxtChecker, RobotsTxtService>();
 builder.Services.AddSingleton<ISourceHttpClient, PoliteSourceHttpClient>();
 builder.Services.AddSingleton<INovelSource, GutenbergSource>();
+builder.Services.AddSingleton<INovelSource, WikisourceSource>();
+builder.Services.AddSingleton<INovelSource, WikipediaSource>();
+builder.Services.AddSingleton<INovelSource, GenericArticleSource>();
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddSingleton<INovelSource, DemoSource>();
+}
 builder.Services.AddSingleton<NovelSourceResolver>();
 
 builder.Services.AddHttpClient("scraping", (sp, client) =>
@@ -62,6 +71,7 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseHttpsRedirection();
 app.UseAntiforgery();
 
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveWebAssemblyRenderMode()

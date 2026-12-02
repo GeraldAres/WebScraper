@@ -1,69 +1,93 @@
 # Progress
 
-## Step 1: Reader compile fix
+## Accepted previous work (Steps 1–7)
 
-Done:
-- Fixed the Reader compile issue by converting saved chapters to an ordered `List<StoredChapter>` before using `FindIndex`.
-- Saved chapters are now ordered by `Index`, with `ChapterId` as a deterministic tie-breaker.
-- `.gitignore` already excludes `bin/`, `obj/`, and `node_modules/`.
+- Fixed Reader saved-chapter ordering and `IReadOnlyList` indexing.
+- Upgraded AngleSharp to 1.11.0.
+- Held per-host concurrency leases through source and robots HTTP requests.
+- Made robots handling fail closed for unreachable, timeout, 5xx, and indeterminate responses; 404/410 means no rules.
+- Disabled prerendering for the global Interactive WebAssembly shell and added route aliases plus offline resource caching.
+- Added interrupted download job marking and retry/skip behavior.
+- Removed the unfinished import placeholder pending this pass.
 
-Validation:
-- `dotnet clean NovelReader.sln` succeeded.
-- `dotnet build NovelReader.sln` succeeded with 0 errors.
-- `dotnet test NovelReader.sln` passed 29/29 tests.
+## Part A: Wikisource HTML source — complete
 
-## Step 2: AngleSharp upgrade
+- Replaced MediaWiki API calls with guarded `/wiki/<title>` article HTML requests.
+- Discovers work subpages through article links and uses table-of-contents sections when the article has no subpages.
+- Removes Wikisource navigation, edit controls, references, and active markup before applying the existing chapter sanitizer.
+- Live robots.txt check on 2026-12-02: ordinary `/wiki/` article paths are not broadly disallowed; `/w/` and `/api/` are disallowed except explicitly listed paths. No disallowed path is bypassed.
+- Updated saved HTML fixtures and tests; no live-network test is used by the default suite.
+- Validation: Wikisource HTML tests pass 4/4 in Release.
 
-Done:
-- Upgraded AngleSharp from 1.3.0 to 1.11.0.
-- Rebuilt and ran tests without NU1902 warnings.
+## Numbered item 2: Development-only demo source — complete
 
-## Step 3: Per-host request concurrency
+- Registered `DemoSource` only when `IHostEnvironment.IsDevelopment()` and added `demo.local` to the Development-only host allowlist.
+- Added two embedded original demo fixtures with 30 chapters each. Fixture chapters fail once or three times to exercise retries, skip, and retry-skipped.
+- Demo resolution and chapter downloads use the normal API/source resolver and download-job flow, acquire the shared host rate limiter, and sanitize chapter HTML. They make no external requests.
+- Validation: Demo source tests verify both 30-chapter works and transient/retry-skipped failure behavior.
 
-Done:
-- Replaced delay-only waiting with an `AcquireAsync` lease that holds one semaphore permit until the HTTP request completes.
-- Added tests for same-host sequential access, held lease lifetime, and different-host parallel access.
+## Numbered item 3: Wikipedia article source — complete
 
-## Step 4: Robots.txt hardening
+- Added Wikipedia hosts to the allowlist and a source that fetches only `/wiki/<Title>` article HTML through `ISourceHttpClient`.
+- Splits articles into an introduction and top-level sections, removes navigation/references, and sanitizes chapter HTML.
+- Persists article title, canonical URL, and CC BY-SA 4.0 attribution in `NovelMetadata`/`StoredNovel`; detail and reader views display it.
+- Tests use saved HTML fixtures and verify attribution, chapter parsing, and that no `/w/` endpoints are requested.
+- Validation: Wikipedia, Wikisource, Demo, and attribution mapping tests pass 12/12 in Release.
 
-Done:
-- Added DNS and allowlist validation to robots.txt fetching.
-- Added a configurable 5-second robots timeout.
-- Defined 404/410 as no policy and unreachable, timeout, 5xx, redirect, and indeterminate failures as fail-closed blocks.
-- Documented the policy in README.
+## Existing feature: Browser-local EPUB/TXT import — complete
 
-## Step 5: PWA offline shell
+- Added JSZip for local EPUB archive reading and an in-browser file picker/drag-and-drop UI (20 MB source-file limit).
+- EPUB metadata and spine order are parsed from container.xml/OPF; chapter HTML passes the reader allowlist sanitizer.
+- TXT import handles UTF-8/BOM, chapter/part/book and Roman numeral headings, with fixed-size fallback sections.
+- Imported novels/chapters are saved transactionally in IndexedDB and marked as local imports; Library, Novel Detail, Reader, and deletion support them.
+- Added Node tests using sample TXT/EPUB fixtures, LinkeDOM for DOM parsing tests, and fake-indexeddb for storage behavior.
+- Validation: local import and IndexedDB tests pass 6/6 with `npm run test:import`.
 
-Done:
-- Set global WebAssembly rendering to `prerender: false`.
-- Added `/library`, `/novel/{SourceName}/{Id}`, and `/reader/{SourceName}/{NovelId}/{ChapterId}` route aliases.
-- Expanded service-worker shell and navigation fallback caching.
-- Added post-load caching of same-origin framework and static resource entries.
+## Numbered item 4: Local image chapters — complete
 
-Decision:
-- Non-prerendered global WebAssembly is the safer shell strategy because it lets the service worker serve one cached host document for route reloads without relying on server-rendered route HTML.
+- Added browser-only CBZ/ZIP image import using the already bundled JSZip package; no package or CDN dependency was added.
+- Imports are capped at 50 MB compressed and 200 MB unpacked. Supported JPG, PNG, GIF, and WebP files are naturally sorted; each folder becomes a chapter and root-level images become one chapter per file.
+- Image page Blobs are committed with novel/chapter metadata in IndexedDB and removed with the novel. Added a single-page/vertical-scroll reader, arrow-key and horizontal-swipe page navigation, object-URL cleanup, and a near-quota warning in Settings.
+- Validation: image archive ordering/size handling and Blob persistence/deletion are covered by `npm run test:import` (8/8 passed).
 
-## Step 6: Phase 3 job and download verification
+## Numbered item 5: Config-driven generic source — complete
 
-Done:
-- Added IndexedDB job retrieval and an interrupted-job marker for jobs left running after reload.
-- Added an interrupted-download notice to Novel Detail.
-- Verified retry, max-three attempts, exponential backoff, skip continuation, and retry-skipped behavior through tests.
-- Preserved existing Library and Novel Detail data flows.
+- Added `GenericArticleSource` with per-host title, chapter-list, and content CSS selectors. `GenericArticleSource:Sites` is empty in the shipped appsettings, so the source is disabled by default.
+- A site is enabled only with all selectors, a permission note explicitly documenting permission for automated personal use, and an exact host present in `Scraping:AllowedHosts`.
+- Chapter links are restricted to the configured same host. All page fetches use `ISourceHttpClient`, preserving URL/DNS safety, robots.txt enforcement, and rate limiting; extracted HTML uses the existing sanitizer.
+- Added fixture-based tests for configured selectors, sanitization, host filtering, and the required permission note. No live network is used and no host or package was added.
+- Validation: GenericArticleSource tests pass 2/2 in Release.
 
-## Step 7: Import placeholder removal
+## Part C: Reader behavior — implementation complete
 
-Done:
-- Removed the local import section and all user-visible Phase 4 placeholder text from Add Novel.
+- Previous/next and arrow-key navigation, Escape drawer closing, and slash-to-filter are implemented.
+- Reading progress is stored per novel and shown by Library cards.
+- Desktop chapter sidebar, mobile drawer, offline badge, and bounded prose column are present.
+- Browser keyboard verification remains in the manual QA checklist.
 
-## Known issues
+## Part D: Accessibility, offline, responsive — implementation complete; manual browser verification pending
 
-- Browser automation and airplane-mode visual QA were not available in this pass.
-- Responsive visual QA at 360, 768, 1280, and 1920px is not yet recorded.
-- Wikisource and local EPUB/TXT import remain Phase 4 work and are intentionally unfinished.
+- Added storage usage/persistence display, confirmation-based novel deletion, offline action errors, quota messaging, accessible live status/error regions, heading fixes, and reduced-motion behavior.
+- Added visible focus feedback when the visually hidden local-file input receives keyboard focus and explicit IndexedDB error states on Novel Detail.
+- Service worker caches the app shell and captures loaded same-origin Blazor/static resources; client-side navigation routes share the cached shell.
+- Airplane-mode, keyboard-only, and 360/768/1280/1920 viewport checks are listed in `docs/MANUAL_QA.md`; none are claimed as run.
+
+## Part E: Documentation/deployment — complete
+
+- Updated README, `docs/USER_GUIDE.md`, `docs/DEPLOYMENT.md`, and `docs/MANUAL_QA.md` for all five numbered items, including browser-only checks and generic-source permission requirements.
+- Updated `.github/copilot-instructions.md` for current sources, local image storage/reading, development-only demo, and generic-source safeguards.
 
 ## Final validation
 
-- `dotnet build NovelReader.sln`: succeeded with 0 warnings and 0 errors.
-- `dotnet test NovelReader.sln`: 32 passed, 0 failed.
-- Tailwind CSS build: succeeded.
+- `dotnet clean .\NovelReader.sln -c Release` — passed.
+- `dotnet build .\NovelReader.sln -c Release` — passed with 0 warnings and 0 errors.
+- `dotnet test .\NovelReader.sln -c Release` — passed, 46/46 tests (full build-enabled test run).
+- `npm run test:import` — passed, 8/8 tests.
+- `npm run css:build` — passed.
+- Live `/robots.txt` behavior was checked for the Wikimedia paths before implementation; no live scraping tests or real-browser checks were run.
+
+## Known issues / unverified
+
+- Real-browser airplane-mode, installation, keyboard/touch-only, storage-quota, and 360/768/1280/1920 px viewport checks remain unchecked in `docs/MANUAL_QA.md`.
+- Wikimedia, generic-source, and local-import automated tests use saved fixtures; no live source scraping test was run. Generic-site selectors still require deployment-specific verification against an approved site.
+- Local imported EPUB/TXT/image data remains subject to each browser's IndexedDB quota and persistent-storage policy.

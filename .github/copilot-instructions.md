@@ -20,27 +20,32 @@
 
 ## Core Features
 
-- Resolve public-domain novel URLs and show metadata, cover, and chapters.
+- Resolve supported novel/article URLs and show metadata, cover, and chapters.
 - Download one chapter, an indexed range, or all chapters.
 - Store novels, individual chapters, and jobs in separate IndexedDB stores.
 - Request persistent browser storage.
 - Read downloaded chapters offline with previous/next navigation and chapter list.
 - Download with progress, three-attempt exponential-backoff retry, skip-on-failure, skipped summary, and retry-skipped.
 - Respect per-host delay and jitter, User-Agent, robots.txt, and concurrency limits.
-- Support later local EPUB/TXT import without changing the out-of-scope account/export/update features.
+- Import EPUB/TXT files locally in the browser (20 MB limit) and CBZ/ZIP image archives (50 MB compressed, 200 MB unpacked; JPG/PNG/GIF/WebP). Use bundled JSZip, sanitize imported text HTML, and store image page Blobs in IndexedDB.
+- Read local image chapters in single-page or vertical-scroll mode with keyboard and touch page navigation; include image storage in quota messaging.
+- Show reading progress, offline status, browser storage usage/persistence status, and confirmation-based novel deletion.
 
 ## Sources
 
 - Implement `INovelSource` in Shared/Server contracts with `Name`, `CanHandle`, metadata, chapter list, and chapter content methods.
 - Register sources through DI.
-- Phase 1 supports only Gutenberg and later Wikisource.
-- Allow only configured hostnames and reject private, loopback, and unresolved unsafe addresses.
+- Remote sources are Gutenberg, robots-compliant Wikisource `/wiki/` HTML, and Wikipedia `/wiki/` HTML with CC BY-SA 4.0 attribution.
+- `DemoSource` is registered only in Development and uses embedded local fixtures through the standard resolve/download/sanitizer flow.
+- `GenericArticleSource` is disabled when `GenericArticleSource:Sites` is empty. Never preconfigure a real host; enabling a site requires written owner permission documented in `permissionNote` and the exact host in `Scraping:AllowedHosts`.
+- Local EPUB/TXT/CBZ/ZIP import is browser-only and is not an `INovelSource`.
+- Allow only configured hostnames and reject private, loopback, and unresolved unsafe addresses. Keep URL safety, robots checks, per-host rate limiting, and sanitization enabled for every remote source.
 - Never implement login, paywall, protection bypass, or paid/locked content behavior.
 
 ## API
 
 - `POST /api/novels/resolve` with `{ url }`.
-- `POST /api/chapters/fetch` with `{ sourceName, chapterRef }`.
+- `POST /api/chapters/fetch` with `{ sourceName, chapter }`, where `chapter` is a `ChapterRef`.
 - Sanitize chapter HTML to p, h1-h4, em, strong, br, blockquote, hr, ul/ol/li.
 - Validate requests, log consistently, and return consistent ProblemDetails errors.
 
@@ -54,15 +59,18 @@
 - Support Left/Right arrows, Escape, slash-to-filter, visible focus rings, and keyboard labels.
 - Persist class-based dark mode.
 - Provide Library, Add Novel, Novel Detail, Reader, and Settings pages.
+- Add Novel supports remote lookup and browser-local EPUB/TXT/CBZ/ZIP import; local import must work without network access.
 
 ## Not in Scope
 
-Do not implement export, search/tags, update checks, resume downloads, multi-novel queues, text cleanup beyond sanitization, accounts, cross-device sync, or non-Phase-1 sources.
+Do not implement export, search/tags, update checks, resume downloads, multi-novel queues, text cleanup beyond sanitization, accounts, cross-device sync, remote image scraping, or additional unconfigured sources.
 
 ## Quality Rules
 
 - Make precise surgical changes and preserve working behavior.
 - Add focused tests for changed behavior.
+- Run the full .NET test suite and the local-import Node tests for changes affecting those areas; run the Tailwind build after client CSS changes.
+- Keep real-browser offline, keyboard-only, and viewport checks in `docs/MANUAL_QA.md`; do not report them as automated verification.
 - Keep functions small and remove no-op/dead code.
 - Never add TODO placeholders to finished work.
 - Never hardcode secrets.

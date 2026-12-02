@@ -1,10 +1,17 @@
 @page "/add"
+@implements IAsyncDisposable
+@using Microsoft.JSInterop
+@using NovelReader.Client.Data
+@using NovelReader.Client.Models
 @inject HttpClient Http
 @inject NavigationManager Nav
 @inject ResolvedNovelCache Cache
+@inject OfflineStore Store
+@inject NetworkStatusService Network
+@inject IJSRuntime JS
 
 <PageTitle>Add Novel · @AppInfo.ShortName</PageTitle>
-<PageHeader Title="Add Novel" Subtitle="Paste a Project Gutenberg book URL. Only public Gutenberg pages are fetched." />
+<PageHeader Title="Add Novel" Subtitle="Add a public-domain novel from Gutenberg or Wikisource." />
 
 <form class="max-w-xl space-y-4" @onsubmit="OnSubmitAsync" @onsubmit:preventDefault>
     <div>
@@ -18,11 +25,11 @@
                disabled="@_busy"
                @bind="_url"
                @bind:event="oninput" />
-        @if (_error is not null)
-        {
-            <p class="mt-2 text-sm text-red-700 dark:text-red-400" role="alert">@_error</p>
-        }
     </div>
+    @if (_error is not null)
+    {
+        <p class="text-sm text-red-700 dark:text-red-400" role="alert" aria-live="assertive">@_error</p>
+    }
     <button type="submit"
             disabled="@_busy"
             class="inline-flex min-h-11 items-center justify-center rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60 dark:bg-teal-500 dark:text-zinc-950 dark:hover:bg-teal-400">
@@ -30,14 +37,68 @@
     </button>
 </form>
 
+<section class="mt-10 max-w-xl">
+    <h2 class="text-xl font-semibold">Import a file</h2>
+    <p class="mt-2 max-w-prose text-sm text-stone-600 dark:text-stone-400">Import EPUB or TXT books, or your own CBZ/ZIP image files. Everything stays on this device.</p>
+    <div @ref="_dropZone"
+         class="mt-4 rounded-xl border-2 border-dashed border-stone-300 bg-white p-5 text-center focus-within:ring-2 focus-within:ring-teal-600 focus-within:ring-offset-2 dark:border-zinc-700 dark:bg-zinc-900 dark:focus-within:ring-teal-400 dark:focus-within:ring-offset-zinc-950"
+         aria-describedby="import-help">
+        <p id="import-help" class="text-sm text-stone-600 dark:text-stone-400">Drop a file here, or choose one. EPUB/TXT: 20 MB maximum. CBZ/ZIP: 50 MB compressed and 200 MB unpacked maximum. Image files must be JPG, PNG, GIF, or WebP.</p>
+        <input @ref="_fileInput" id="novel-file" type="file" accept=".epub,.txt,.cbz,.zip,application/epub+zip,text/plain,application/zip" class="sr-only" aria-label="Choose an EPUB, TXT, CBZ, or ZIP file" />
+        <label for="novel-file"
+               class="mt-4 inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-stone-300 px-4 text-sm font-medium hover:bg-stone-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
+            Choose file
+        </label>
+    </div>
+    @if (_importing)
+    {
+        <p class="mt-3 text-sm text-stone-600 dark:text-stone-400" role="status" aria-live="polite">Importing and saving chapters…</p>
+    }
+    @if (_importMessage is not null)
+    {
+        <p class="mt-3 text-sm text-teal-800 dark:text-teal-300" role="status" aria-live="polite">@_importMessage</p>
+    }
+    @if (_importError is not null)
+    {
+        <p class="mt-3 text-sm text-red-700 dark:text-red-400" role="alert" aria-live="assertive">@_importError</p>
+    }
+</section>
+
 @code {
+    private const long MaximumImportBytes = 20 * 1024 * 1024;
+    private const long MaximumImageImportBytes = 50 * 1024 * 1024;
     private string _url = "";
     private string? _error;
+    private string? _importError;
+    private string? _importMessage;
     private bool _busy;
+    private bool _importing;
+    private ElementReference _fileInput;
+    private ElementReference _dropZone;
+    private IJSObjectReference? _importModule;
+    private DotNetObjectReference<AddNovel>? _self;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _importModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/local-import.js");
+        _self = DotNetObjectReference.Create(this);
+        await _importModule.InvokeVoidAsync("attachImportUi", _fileInput, _dropZone, _self, MaximumImportBytes, MaximumImageImportBytes);
+    }
 
     private async Task OnSubmitAsync()
     {
         _error = null;
+        if (!Network.IsOnline)
+        {
+            _error = "You are offline. Connect to the internet to look up a novel; local file imports still work offline.";
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(_url))
         {
             _error = "Enter a novel URL.";
@@ -70,7 +131,7 @@
             }
 
             Cache.Set(resolved);
-            Nav.NavigateTo($"/novels/{resolved.Metadata.SourceName}/{resolved.Metadata.SourceId}");
+            Nav.NavigateTo($"/novels/{resolved.Metadata.SourceName}/{Uri.EscapeDataString(resolved.Metadata.SourceId)}");
         }
         catch (HttpRequestException)
         {
@@ -80,5 +141,123 @@
         {
             _busy = false;
         }
+    }
+
+    [JSInvokable]
+    public Task OnImportStarted()
+    {
+        _importing = true;
+        _importError = null;
+        _importMessage = null;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnImportCompleted(LocalImportResult imported)
+    {
+        try
+        {
+            if (imported.Chapters.Count == 0)
+            {
+                throw new InvalidDataException("This file did not contain any readable chapters.");
+            }
+
+            var sourceId = Guid.NewGuid().ToString("N");
+            var id = StoredNovel.MakeId("local", sourceId);
+            var chapterRefs = imported.Chapters.Select((chapter, index) => new ChapterRef
+            {
+                SourceName = "local",
+                NovelId = sourceId,
+                ChapterId = index.ToString(),
+                Title = string.IsNullOrWhiteSpace(chapter.Title) ? $"Chapter {index + 1}" : chapter.Title,
+                Index = index
+            }).ToList();
+            var novel = new StoredNovel
+            {
+                Id = id,
+                SourceName = "local",
+                SourceId = sourceId,
+                Title = string.IsNullOrWhiteSpace(imported.Title) ? "Imported novel" : imported.Title,
+                Author = imported.Author,
+                CoverUrl = imported.CoverUrl,
+                SourceUrl = "local-import:" + sourceId,
+                IsLocalImport = true,
+                ChapterCount = chapterRefs.Count,
+                DownloadedCount = chapterRefs.Count,
+                AddedUtc = DateTimeOffset.UtcNow,
+                Chapters = chapterRefs
+            };
+            var chapters = imported.Chapters.Select((chapter, index) => new StoredChapter
+            {
+                NovelId = id,
+                ChapterId = index.ToString(),
+                Title = chapterRefs[index].Title,
+                Index = index,
+                Html = chapter.Html,
+                ImagePageCount = chapter.ImagePageCount
+            }).ToList();
+
+            if (imported.IsImageImport)
+            {
+                if (string.IsNullOrWhiteSpace(imported.ImageImportToken))
+                {
+                    throw new InvalidDataException("The image archive could not be prepared for storage.");
+                }
+
+                await _importModule!.InvokeVoidAsync("saveImageImport", imported.ImageImportToken, novel, chapters);
+            }
+            else
+            {
+                await Store.PutImportedNovelAsync(novel, chapters);
+            }
+            Nav.NavigateTo($"/novels/local/{sourceId}");
+        }
+        catch (JSException ex) when (ex.Message.Contains("quota", StringComparison.OrdinalIgnoreCase))
+        {
+            _importError = "There is not enough browser storage available. Delete a saved novel or free device storage, then try again.";
+        }
+        catch (Exception ex)
+        {
+            _importError = $"The file could not be saved: {ex.Message}";
+        }
+        finally
+        {
+            if (!string.IsNullOrWhiteSpace(imported.ImageImportToken) && _importModule is not null)
+            {
+                try
+                {
+                    await _importModule.InvokeVoidAsync("discardImageImport", imported.ImageImportToken);
+                }
+                catch (JSDisconnectedException)
+                {
+                }
+            }
+            _importing = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnImportFailed(string message)
+    {
+        _importError = message;
+        _importing = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_importModule is not null)
+        {
+            try
+            {
+                await _importModule.InvokeVoidAsync("detachImportUi", _fileInput);
+                await _importModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+        _self?.Dispose();
     }
 }

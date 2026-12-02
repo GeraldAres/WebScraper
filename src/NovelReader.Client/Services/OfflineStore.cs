@@ -32,6 +32,12 @@ public sealed class OfflineStore : IAsyncDisposable
         await _module!.InvokeVoidAsync("putNovel", novel);
     }
 
+    public async Task PutImportedNovelAsync(StoredNovel novel, IReadOnlyList<StoredChapter> chapters)
+    {
+        await EnsureAsync();
+        await _module!.InvokeVoidAsync("putImportedNovel", novel, chapters);
+    }
+
     public async Task<StoredNovel?> GetNovelAsync(string id)
     {
         await EnsureAsync();
@@ -64,6 +70,24 @@ public sealed class OfflineStore : IAsyncDisposable
         return chapters ?? [];
     }
 
+    public async Task<IReadOnlyList<string>> GetImagePageUrlsAsync(string novelId, string chapterId)
+    {
+        await EnsureAsync();
+        var urls = await _module!.InvokeAsync<string[]>("getImagePageUrls", novelId, chapterId);
+        return urls ?? [];
+    }
+
+    public async Task RevokeImagePageUrlsAsync(IReadOnlyList<string> urls)
+    {
+        if (urls.Count == 0)
+        {
+            return;
+        }
+
+        await EnsureAsync();
+        await _module!.InvokeVoidAsync("revokeImagePageUrls", urls);
+    }
+
     public async Task PutJobAsync(StoredJob job)
     {
         await EnsureAsync();
@@ -84,6 +108,18 @@ public sealed class OfflineStore : IAsyncDisposable
         return jobs ?? [];
     }
 
+    public async Task DeleteNovelAsync(string id)
+    {
+        await EnsureAsync();
+        await _module!.InvokeVoidAsync("deleteNovel", id);
+    }
+
+    public async Task<BrowserStorageInfo> GetStorageInfoAsync()
+    {
+        await EnsureAsync();
+        return await _module!.InvokeAsync<BrowserStorageInfo>("getStorageInfo");
+    }
+
     private async Task EnsureAsync()
     {
         if (!_initialized)
@@ -99,4 +135,12 @@ public sealed class OfflineStore : IAsyncDisposable
             await _module.DisposeAsync();
         }
     }
+
+}
+
+public sealed class BrowserStorageInfo
+{
+    public long? Usage { get; set; }
+    public long? Quota { get; set; }
+    public bool Persistent { get; set; }
 }

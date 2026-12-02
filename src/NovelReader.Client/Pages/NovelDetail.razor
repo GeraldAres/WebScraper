@@ -5,25 +5,39 @@
 @inject ResolvedNovelCache Cache
 @inject OfflineStore Store
 @inject LibraryDownloadService Downloads
+@inject NetworkStatusService Network
 
 <PageTitle>@( _novel?.Metadata.Title ?? "Novel") · @AppInfo.ShortName</PageTitle>
 
 @if (_loading)
 {
-    <p class="text-sm text-stone-600 dark:text-stone-400">Loading novel…</p>
+    <p class="text-sm text-stone-600 dark:text-stone-400" role="status">Loading novel…</p>
 }
 else if (_novel is null)
 {
-    <EmptyState Title="Novel not found"
-                Message="Look up a Gutenberg book first, or open one from your library."
-                ActionHref="/add"
-                ActionText="Add a novel" />
+    @if (_storageError is not null)
+    {
+        <PageHeader Title="Novel unavailable" Subtitle="The saved novel could not be loaded from this browser." />
+        <p class="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100" role="alert">@_storageError</p>
+        <a href="/" class="mt-4 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-stone-100 dark:hover:bg-zinc-800">Return to Library</a>
+    }
+    else
+    {
+        <EmptyState Title="Novel not found"
+                    Message="Look up a Gutenberg or Wikisource book first, or open one from your library."
+                    ActionHref="/add"
+                    ActionText="Add a novel" />
+    }
 }
 else
 {
     var meta = _novel.Metadata;
     var count = _novel.Chapters.Count;
     <div class="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(16rem,22rem)_1fr] lg:items-start">
+        @if (_storageError is not null)
+        {
+            <p class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100 lg:col-span-2" role="status">@_storageError</p>
+        }
         <section class="space-y-4">
             @if (!string.IsNullOrWhiteSpace(meta.CoverUrl))
             {
@@ -34,9 +48,29 @@ else
                 <div class="aspect-[3/4] w-40 rounded-lg bg-stone-200 sm:w-48 dark:bg-zinc-800" aria-hidden="true"></div>
             }
             <PageHeader Title="@meta.Title" Subtitle="@(meta.Author ?? "Unknown author")" />
+            <SourceAttribution ArticleTitle="@meta.AttributionTitle"
+                               SourceUrl="@meta.AttributionUrl"
+                               License="@meta.AttributionLicense" />
             <p class="text-sm text-stone-600 dark:text-stone-400">
                 @_downloadedIds.Count / @count chapters saved · @meta.SourceName
             </p>
+            @if (meta.SourceName == "local")
+            {
+                <div class="space-y-3">
+                    <p class="rounded-lg bg-teal-50 p-3 text-sm text-teal-900 dark:bg-teal-950 dark:text-teal-100">
+                        Imported file. All chapters are saved on this device and can be read offline.
+                    </p>
+                    @if (SelectedChapter is not null)
+                    {
+                        <a href="@($"/reader/{SourceName}/{Uri.EscapeDataString(Id)}/{Uri.EscapeDataString(SelectedChapter.ChapterId)}")"
+                           class="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800 dark:bg-teal-500 dark:text-zinc-950">
+                            Read selected chapter
+                        </a>
+                    }
+                </div>
+            }
+            else
+            {
             <div class="flex flex-col gap-3">
                 <button type="button"
                         class="inline-flex min-h-11 items-center justify-center rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60 dark:bg-teal-500 dark:text-zinc-950"
@@ -46,7 +80,7 @@ else
                 </button>
                 @if (SelectedChapter is not null && _downloadedIds.Contains(SelectedChapter.ChapterId))
                 {
-                    <a href="@($"/read/{SourceName}/{Id}/{SelectedChapter.ChapterId}")"
+                    <a href="@($"/read/{SourceName}/{Uri.EscapeDataString(Id)}/{Uri.EscapeDataString(SelectedChapter.ChapterId)}")"
                        class="inline-flex min-h-11 items-center justify-center rounded-lg border border-teal-700 px-4 text-sm font-medium text-teal-800 hover:bg-teal-50 dark:border-teal-400 dark:text-teal-200 dark:hover:bg-teal-950">
                         Read saved chapter
                     </a>
@@ -104,7 +138,9 @@ else
             }
             @if (_busy || _progress is not null)
             {
-                <ProgressBar Value="@(_progress?.Current ?? 0)" Max="@Math.Max(1, _progress?.Total ?? 1)" Label="@ProgressLabel" />
+                <div aria-live="polite">
+                    <ProgressBar Value="@(_progress?.Current ?? 0)" Max="@Math.Max(1, _progress?.Total ?? 1)" Label="@ProgressLabel" />
+                </div>
             }
             @if (_result is { Skipped.Count: > 0 })
             {
@@ -127,6 +163,7 @@ else
             else if (_result is { Completed: > 0 })
             {
                 <p class="text-sm text-teal-800 dark:text-teal-300" role="status">Saved @_result.Completed chapter(s) on this device.</p>
+            }
             }
         </section>
 
@@ -156,6 +193,7 @@ else
     private int _rangeStart = 1;
     private int _rangeEnd = 1;
     private string? _rangeError;
+    private string? _storageError;
     private bool _busy;
     private bool _loading = true;
     private DownloadProgress? _progress;
@@ -173,6 +211,7 @@ else
     protected override async Task OnParametersSetAsync()
     {
         _loading = true;
+        _storageError = null;
         _result = null;
         _progress = null;
         try
@@ -191,9 +230,11 @@ else
                 .Where(j => j.Status == "interrupted")
                 .ToList();
         }
-        catch (JSException)
+        catch (JSException ex)
         {
-            // IndexedDB unavailable during prerender or locked-down browsers.
+            _storageError = ex.Message.Contains("quota", StringComparison.OrdinalIgnoreCase)
+                ? "Browser storage is full. Free storage or delete a saved novel, then reload this page."
+                : "Browser storage is unavailable or the saved novel could not be read.";
         }
         finally
         {
@@ -205,7 +246,10 @@ else
     private void BindChapters()
     {
         _chapters = _novel?.Chapters
-            .Select(c => new ChapterList.ChapterListItem(c.ChapterId, c.Title, $"/read/{SourceName}/{Id}/{c.ChapterId}"))
+            .Select(c => new ChapterList.ChapterListItem(
+                c.ChapterId,
+                c.Title,
+                $"/read/{SourceName}/{Uri.EscapeDataString(Id)}/{Uri.EscapeDataString(c.ChapterId)}"))
             .ToList() ?? [];
         if (_novel is { Chapters.Count: > 0 })
         {
@@ -263,6 +307,11 @@ else
         {
             return;
         }
+        if (!Network.IsOnline)
+        {
+            _rangeError = "You are offline. Connect to the internet to download chapters; already saved chapters remain available.";
+            return;
+        }
 
         _busy = true;
         _rangeError = null;
@@ -282,6 +331,10 @@ else
         catch (HttpRequestException)
         {
             _rangeError = "You appear to be offline, or the server could not be reached.";
+        }
+        catch (JSException ex) when (ex.Message.Contains("quota", StringComparison.OrdinalIgnoreCase))
+        {
+            _rangeError = "There is not enough browser storage available. Delete a saved novel or free device storage, then try again.";
         }
         catch (Exception ex)
         {

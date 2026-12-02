@@ -230,7 +230,7 @@ replaceTraps((oldTraps) => ({
 
 // Scripts/offline-db.js
 var DB_NAME = "novel-reader";
-var VERSION = 1;
+var VERSION = 2;
 var dbPromise;
 function db() {
   dbPromise ??= openDB(DB_NAME, VERSION, {
@@ -244,6 +244,9 @@ function db() {
       if (!database.objectStoreNames.contains("jobs")) {
         database.createObjectStore("jobs", { keyPath: "id" });
       }
+      if (!database.objectStoreNames.contains("imagePages")) {
+        database.createObjectStore("imagePages", { keyPath: ["novelId", "chapterId", "pageIndex"] });
+      }
     }
   });
   return dbPromise;
@@ -253,24 +256,39 @@ async function init() {
   await markRunningJobsInterrupted();
   if (navigator.storage && navigator.storage.persist) {
     try {
-      await navigator.storage.persist();
-    } catch {
+      return await navigator.storage.persist();
+    } catch (error) {
+      console.warn("Persistent browser storage request failed.", error);
     }
-    async function markRunningJobsInterrupted2() {
-      const database = await db();
-      const jobs = await database.getAll("jobs");
-      for (const job of jobs) {
-        if (job.status === "running") {
-          job.status = "interrupted";
-          job.finishedUtc = (/* @__PURE__ */ new Date()).toISOString();
-          await database.put("jobs", job);
-        }
-      }
+  }
+  return false;
+}
+async function markRunningJobsInterrupted() {
+  const database = await db();
+  const jobs = await database.getAll("jobs");
+  for (const job of jobs) {
+    if (job.status === "running") {
+      job.status = "interrupted";
+      job.finishedUtc = (/* @__PURE__ */ new Date()).toISOString();
+      await database.put("jobs", job);
     }
   }
 }
 async function putNovel(novel) {
   await (await db()).put("novels", novel);
+}
+async function putImportedNovel(novel, chapters, imagePages = []) {
+  const database = await db();
+  const stores = imagePages.length ? ["novels", "chapters", "imagePages"] : ["novels", "chapters"];
+  const transaction = database.transaction(stores, "readwrite");
+  await transaction.objectStore("novels").put(novel);
+  for (const chapter of chapters) {
+    await transaction.objectStore("chapters").put(chapter);
+  }
+  for (const page of imagePages) {
+    await transaction.objectStore("imagePages").put(page);
+  }
+  await transaction.done;
 }
 async function getNovel(id) {
   return (await db()).get("novels", id);
@@ -288,6 +306,19 @@ async function getChaptersForNovel(novelId) {
   const all = await (await db()).getAll("chapters");
   return all.filter((chapter) => chapter.novelId === novelId).sort((a, b) => a.index - b.index);
 }
+async function getImagePagesForChapter(novelId, chapterId) {
+  const pages = await (await db()).getAll("imagePages");
+  return pages.filter((page) => page.novelId === novelId && page.chapterId === chapterId).sort((a, b) => a.pageIndex - b.pageIndex);
+}
+async function getImagePageUrls(novelId, chapterId) {
+  const pages = await getImagePagesForChapter(novelId, chapterId);
+  return pages.map((page) => URL.createObjectURL(page.blob));
+}
+function revokeImagePageUrls(urls) {
+  for (const url of urls) {
+    URL.revokeObjectURL(url);
+  }
+}
 async function putJob(job) {
   await (await db()).put("jobs", job);
 }
@@ -301,16 +332,59 @@ async function getJobsForNovel(novelId) {
 async function getAllJobs() {
   return (await db()).getAll("jobs");
 }
+async function deleteNovel(id) {
+  const database = await db();
+  const transaction = database.transaction(["novels", "chapters", "jobs", "imagePages"], "readwrite");
+  const chapters = await transaction.objectStore("chapters").getAll();
+  for (const chapter of chapters) {
+    if (chapter.novelId === id) {
+      await transaction.objectStore("chapters").delete([chapter.novelId, chapter.chapterId]);
+    }
+  }
+  const jobs = await transaction.objectStore("jobs").getAll();
+  for (const job of jobs) {
+    if (job.novelId === id) {
+      await transaction.objectStore("jobs").delete(job.id);
+    }
+  }
+  const pages = await transaction.objectStore("imagePages").getAll();
+  for (const page of pages) {
+    if (page.novelId === id) {
+      await transaction.objectStore("imagePages").delete([page.novelId, page.chapterId, page.pageIndex]);
+    }
+  }
+  await transaction.objectStore("novels").delete(id);
+  await transaction.done;
+}
+async function getStorageInfo() {
+  const storage = navigator.storage;
+  if (!storage || !storage.estimate) {
+    return { usage: null, quota: null, persistent: false };
+  }
+  const estimate = await storage.estimate();
+  const persistent = storage.persisted ? await storage.persisted() : false;
+  return {
+    usage: estimate.usage ?? null,
+    quota: estimate.quota ?? null,
+    persistent
+  };
+}
 export {
+  deleteNovel,
   getAllJobs,
   getAllNovels,
   getChapter,
   getChaptersForNovel,
+  getImagePageUrls,
+  getImagePagesForChapter,
   getJob,
   getJobsForNovel,
   getNovel,
+  getStorageInfo,
   init,
   putChapter,
+  putImportedNovel,
   putJob,
-  putNovel
+  putNovel,
+  revokeImagePageUrls
 };

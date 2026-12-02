@@ -31,6 +31,7 @@ public sealed class LibraryDownloadService
         {
             stored.AddedUtc = existing.AddedUtc;
             stored.DownloadedCount = existing.DownloadedCount;
+            stored.LastReadIndex = existing.LastReadIndex;
         }
 
         await _store.PutNovelAsync(stored);

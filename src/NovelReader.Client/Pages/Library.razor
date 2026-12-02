@@ -2,13 +2,20 @@
 @page "/library"
 @using NovelReader.Client.Data
 @inject OfflineStore Store
+@inject IJSRuntime JS
 
 <PageTitle>Library · @AppInfo.ShortName</PageTitle>
 <PageHeader Title="Library" Subtitle="Novels saved on this device. Nothing is stored on the server." />
 
 @if (_loading)
 {
-    <p class="text-sm text-stone-600 dark:text-stone-400">Loading library…</p>
+    <p class="text-sm text-stone-600 dark:text-stone-400" role="status" aria-live="polite">Loading library…</p>
+}
+else if (_error is not null)
+{
+    <div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100" role="alert">
+        @_error
+    </div>
 }
 else if (_novels.Count == 0)
 {
@@ -25,8 +32,11 @@ else
             <NovelCard Title="@novel.Title"
                        Author="@novel.Author"
                        CoverUrl="@novel.CoverUrl"
-                       Href="@($"/novels/{novel.SourceName}/{novel.SourceId}")"
-                       Progress="@novel.Progress" />
+                       Href="@($"/novels/{novel.SourceName}/{Uri.EscapeDataString(novel.SourceId)}")"
+                       Id="@novel.Id"
+                       Progress="@novel.Progress"
+                       ShowDelete="true"
+                       OnDelete="DeleteNovelAsync" />
         }
     </div>
 }
@@ -34,6 +44,7 @@ else
 @code {
     private List<StoredNovel> _novels = [];
     private bool _loading = true;
+    private string? _error;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -51,12 +62,42 @@ else
         }
         catch (JSException)
         {
-            _novels = [];
+            _error = "The library could not be opened. Check browser storage settings and reload the app.";
         }
         finally
         {
             _loading = false;
             StateHasChanged();
+        }
+    }
+
+    private async Task DeleteNovelAsync(string id)
+    {
+        var novel = _novels.FirstOrDefault(item => item.Id == id);
+        if (novel is null)
+        {
+            return;
+        }
+
+        var confirmed = await JS.InvokeAsync<bool>("confirm", $"Delete “{novel.Title}” and its saved chapters from this device?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        try
+        {
+            await Store.DeleteNovelAsync(id);
+            _novels.Remove(novel);
+            _error = null;
+        }
+        catch (JSException ex) when (ex.Message.Contains("quota", StringComparison.OrdinalIgnoreCase))
+        {
+            _error = "Browser storage is full. The novel could not be deleted; try again after reloading.";
+        }
+        catch (JSException)
+        {
+            _error = "The saved novel could not be deleted from browser storage.";
         }
     }
 }

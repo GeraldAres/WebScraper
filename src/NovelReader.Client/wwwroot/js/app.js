@@ -38,6 +38,92 @@ window.novelReader = {
             window.removeEventListener('offline', this._handler);
             this._handler = null;
         }
+    },
+    reader: {
+        _nextBinding: 1,
+        _bindings: new Map(),
+        _nextTouchBinding: 1,
+        _touchBindings: new Map(),
+        bindKeys: function (dotnetRef) {
+            var id = this._nextBinding++;
+            var handler = function (event) {
+                if (!window.location.pathname.startsWith('/read/') && !window.location.pathname.startsWith('/reader/')) {
+                    return;
+                }
+                var target = event.target;
+                var editing = target instanceof HTMLElement
+                    && (target.isContentEditable || target.closest('input, textarea, select, [contenteditable="true"]'));
+                if (editing && event.key !== 'Escape') {
+                    return;
+                }
+                if (!['ArrowLeft', 'ArrowRight', 'Escape', '/'].includes(event.key)) {
+                    return;
+                }
+                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === '/') {
+                    event.preventDefault();
+                }
+                dotnetRef.invokeMethodAsync('OnReaderKey', event.key).catch(function (error) {
+                    console.warn('Reader keyboard handler failed.', error);
+                });
+            };
+            this._bindings.set(id, handler);
+            document.addEventListener('keydown', handler);
+            return id;
+        },
+        unbindKeys: function (id) {
+            var handler = this._bindings.get(id);
+            if (handler) {
+                document.removeEventListener('keydown', handler);
+                this._bindings.delete(id);
+            }
+        },
+        isDesktop: function () {
+            return window.matchMedia('(min-width: 1024px)').matches;
+        },
+        bindImageTouch: function (element, dotnetRef) {
+            var id = this._nextTouchBinding++;
+            var startX = null;
+            var startY = null;
+            var onStart = function (event) {
+                var touch = event.changedTouches[0];
+                startX = touch.clientX;
+                startY = touch.clientY;
+            };
+            var onEnd = function (event) {
+                if (startX === null || startY === null) {
+                    return;
+                }
+                var touch = event.changedTouches[0];
+                var deltaX = touch.clientX - startX;
+                var deltaY = touch.clientY - startY;
+                startX = null;
+                startY = null;
+                if (Math.abs(deltaX) > 48 && Math.abs(deltaX) > Math.abs(deltaY)) {
+                    dotnetRef.invokeMethodAsync('OnImageSwipe', deltaX < 0 ? 'next' : 'previous')
+                        .catch(function (error) {
+                            console.warn('Image reader touch handler failed.', error);
+                        });
+                }
+            };
+            element.addEventListener('touchstart', onStart, { passive: true });
+            element.addEventListener('touchend', onEnd, { passive: true });
+            this._touchBindings.set(id, { element: element, onStart: onStart, onEnd: onEnd });
+            return id;
+        },
+        unbindImageTouch: function (id) {
+            var binding = this._touchBindings.get(id);
+            if (binding) {
+                binding.element.removeEventListener('touchstart', binding.onStart);
+                binding.element.removeEventListener('touchend', binding.onEnd);
+                this._touchBindings.delete(id);
+            }
+        },
+        scrollImagePage: function (element, index) {
+            var pages = element.querySelectorAll('img');
+            if (pages[index]) {
+                pages[index].scrollIntoView({ block: 'start' });
+            }
+        }
     }
 };
 
@@ -45,21 +131,35 @@ if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
         navigator.serviceWorker.register('/service-worker.js')
             .then(function (registration) {
-                var urls = performance.getEntriesByType('resource')
-                    .map(function (entry) { return entry.name; })
-                    .filter(function (name) {
-                        try {
-                            return new URL(name, window.location.origin).origin === window.location.origin;
-                        } catch {
-                            return false;
-                        }
+                var sendResources = function (entries) {
+                    var urls = entries.map(function (entry) { return entry.name; })
+                        .filter(function (name) {
+                            try {
+                                return new URL(name, window.location.origin).origin === window.location.origin;
+                            } catch {
+                                return false;
+                            }
+                        });
+                    if (urls.length) {
+                        navigator.serviceWorker.ready.then(function () {
+                            (registration.active || navigator.serviceWorker.controller)?.postMessage({
+                                type: 'CACHE_RESOURCES',
+                                urls: urls
+                            });
+                        });
+                    }
+                };
+                sendResources(performance.getEntriesByType('resource'));
+                if ('PerformanceObserver' in window) {
+                    var observer = new PerformanceObserver(function (list) {
+                        sendResources(list.getEntries());
                     });
-                navigator.serviceWorker.ready.then(function () {
-                    (registration.active || navigator.serviceWorker.controller)?.postMessage({
-                        type: 'CACHE_RESOURCES',
-                        urls: urls
-                    });
-                });
+                    try {
+                        observer.observe({ type: 'resource', buffered: true });
+                    } catch {
+                        observer.observe({ entryTypes: ['resource'] });
+                    }
+                }
             })
             .catch(function () {
             });

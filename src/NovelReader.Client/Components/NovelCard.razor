@@ -14,6 +14,15 @@
             <ProgressBar Value="Progress" Max="1" Label="@ProgressLabel" ShowLabel="false" />
             <p class="mt-1 text-xs text-stone-500 dark:text-stone-400">@ProgressLabel</p>
         </div>
+        @if (ShowDelete)
+        {
+            <button type="button"
+                    class="mt-2 inline-flex min-h-11 items-center justify-center rounded-lg border border-red-300 px-3 text-xs font-medium text-red-800 hover:bg-red-50 focus-visible:ring-2 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950"
+                    aria-label="Delete @Title from this device"
+                    @onclick="() => OnDelete.InvokeAsync(Id)">
+                Delete
+            </button>
+        }
     </div>
 </article>
 
@@ -29,6 +38,15 @@
 
     [Parameter]
     public string Href { get; set; } = "/";
+
+    [Parameter]
+    public string Id { get; set; } = "";
+
+    [Parameter]
+    public bool ShowDelete { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnDelete { get; set; }
 
     [Parameter]
     public double Progress { get; set; }

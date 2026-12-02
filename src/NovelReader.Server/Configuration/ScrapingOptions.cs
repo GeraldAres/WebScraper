@@ -20,6 +20,8 @@ public sealed class ScrapingOptions
     public string[] AllowedHosts { get; set; } =
     [
         "gutenberg.org",
-        "www.gutenberg.org"
+        "www.gutenberg.org",
+        "en.wikisource.org",
+        "www.wikisource.org"
     ];
 }

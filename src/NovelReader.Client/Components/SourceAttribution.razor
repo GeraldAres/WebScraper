@@ -1,0 +1,21 @@
+@if (!string.IsNullOrWhiteSpace(ArticleTitle)
+    && !string.IsNullOrWhiteSpace(SourceUrl)
+    && !string.IsNullOrWhiteSpace(License))
+{
+    <aside class="rounded-lg border border-stone-200 bg-stone-100 p-3 text-sm text-stone-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-stone-300"
+           aria-label="Article attribution">
+        <p>Article: <a href="@SourceUrl" target="_blank" rel="noopener noreferrer" class="font-medium underline">@ArticleTitle</a></p>
+        <p class="mt-1">License: @License</p>
+    </aside>
+}
+
+@code {
+    [Parameter]
+    public string? ArticleTitle { get; set; }
+
+    [Parameter]
+    public string? SourceUrl { get; set; }
+
+    [Parameter]
+    public string? License { get; set; }
+}

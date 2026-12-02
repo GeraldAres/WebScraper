@@ -1,10 +1,44 @@
 @page "/settings"
+@using Microsoft.JSInterop
+@inject OfflineStore Store
 
 <PageTitle>Settings · @AppInfo.ShortName</PageTitle>
 <PageHeader Title="Settings" Subtitle="Preferences stay in this browser." />
 
 <div class="max-w-xl space-y-8">
     <ThemeToggle />
+
+    <section aria-labelledby="storage-heading">
+        <h2 id="storage-heading" class="text-sm font-medium">Browser storage</h2>
+        @if (_storageLoading)
+        {
+            <p class="mt-2 text-sm text-stone-600 dark:text-stone-400" role="status">Checking storage…</p>
+        }
+        else if (_storageError is not null)
+        {
+            <p class="mt-2 text-sm text-red-700 dark:text-red-400" role="alert">@_storageError</p>
+        }
+        else if (_storage is not null)
+        {
+            <dl class="mt-2 space-y-1 text-sm text-stone-600 dark:text-stone-400">
+                <div class="flex flex-wrap gap-1">
+                    <dt>Usage:</dt>
+                    <dd>@FormatBytes(_storage.Usage) of @FormatBytes(_storage.Quota)</dd>
+                </div>
+                <div class="flex flex-wrap gap-1">
+                    <dt>Persistent storage:</dt>
+                    <dd>@(_storage.Persistent ? "Granted" : "Not granted; the browser may clear data under storage pressure")</dd>
+                </div>
+            </dl>
+            <p class="mt-2 text-sm text-stone-600 dark:text-stone-400">Usage includes saved novels and local image pages.</p>
+            @if (_storage.Quota is > 0 && _storage.Usage is not null && (double)_storage.Usage.Value / _storage.Quota.Value >= 0.8)
+            {
+                <p class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100" role="status">
+                    Browser storage is nearly full. Delete saved content or free device storage before importing large image archives.
+                </p>
+            }
+        }
+    </section>
 
     <section>
         <h2 class="text-sm font-medium">About</h2>
@@ -20,3 +54,50 @@
         </p>
     </section>
 </div>
+
+@code {
+    private BrowserStorageInfo? _storage;
+    private bool _storageLoading = true;
+    private string? _storageError;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            await Store.InitializeAsync();
+            _storage = await Store.GetStorageInfoAsync();
+        }
+        catch (JSException)
+        {
+            _storageError = "Storage information is unavailable in this browser.";
+        }
+        finally
+        {
+            _storageLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private static string FormatBytes(long? value)
+    {
+        if (value is null)
+        {
+            return "Unavailable";
+        }
+
+        var amount = (double)value.Value;
+        var units = new[] { "B", "KB", "MB", "GB" };
+        var index = 0;
+        while (amount >= 1024 && index < units.Length - 1)
+        {
+            amount /= 1024;
+            index++;
+        }
+        return $"{amount:0.#} {units[index]}";
+    }
+}

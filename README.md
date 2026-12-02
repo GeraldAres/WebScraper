@@ -1,63 +1,78 @@
 # Web Novel Offline Reader
 
-A Blazor Web App (.NET 10, Interactive WebAssembly) that downloads public-domain novels and stores them in the browser for offline reading.
+A .NET 10 Blazor Web App (Interactive WebAssembly) for saving novels and articles in browser storage and reading saved chapters offline. Remote sources include Gutenberg, Wikisource, and Wikipedia; EPUB, TXT, CBZ, and ZIP-of-images files can be imported locally.
 
 ## Requirements
 
 - .NET 10 SDK
-- Node.js 22+ (Tailwind CSS and the `idb` bundle are built locally; no CDN)
+- Node.js 22+ and npm (Tailwind CSS and JavaScript bundles are built locally; no CDN)
 
 ## Run locally
 
-```bash
-cd src/NovelReader.Client
-npm install
-cd ../../
-dotnet run --project src/NovelReader.Server/NovelReader.Server.csproj
+From the solution directory:
+
+```powershell
+dotnet run --project .\src\NovelReader.Server\NovelReader.Server.csproj --launch-profile http
 ```
 
-The client MSBuild targets run `npm install`, Tailwind, and esbuild (`idb` → `wwwroot/js/offline-db.js`) on each build.
+Open http://localhost:5055. The client MSBuild targets install npm dependencies when needed and build Tailwind CSS plus the IndexedDB and local-import JavaScript bundles.
 
-- HTTP: http://localhost:5055
-- HTTPS: https://localhost:7263
+## Features
 
-Try a public Gutenberg book such as `https://www.gutenberg.org/ebooks/84`.
+- Resolve works from Gutenberg and Wikisource and sectioned articles from Wikipedia; the configured host allowlist and URL safety checks restrict remote requests.
+- Read Wikipedia articles as sectioned chapters with CC BY-SA attribution in the detail and reader views.
+- Download a chapter, indexed range, or all chapters. Requests observe robots.txt, per-host delay/jitter, and concurrency limits.
+- Import EPUB/TXT files (20 MB maximum) and CBZ/ZIP image archives (50 MB compressed, 200 MB unpacked maximum) in the browser; imports are not uploaded.
+- Read image chapters in single-page or vertical-scroll mode. Page Blobs are stored in IndexedDB.
+- Use the two 30-chapter demo novels in Development at `https://demo.local/novels/lantern` and `https://demo.local/novels/orchard`; the demo source is not registered in production.
+- Store novels, chapters, and download jobs in IndexedDB. Read saved chapters, navigate previous/next, and see per-novel reading progress.
+- Use the responsive PWA shell and browser's storage status. Offline access requires a prior online visit and stored chapters.
+
+See the [user guide](./docs/USER_GUIDE.md) for workflows and limitations, [deployment guide](./docs/DEPLOYMENT.md) for builds and hosting, and [manual QA checklist](./docs/MANUAL_QA.md) for browser-only checks.
 
 ## API
 
-- `POST /api/novels/resolve` `{ "url": "https://www.gutenberg.org/ebooks/84" }`
-- `POST /api/chapters/fetch` `{ "sourceName": "gutenberg", "chapter": { ... } }`
+- `POST /api/novels/resolve` with `{ "url": "https://www.gutenberg.org/ebooks/84" }`
+- `POST /api/chapters/fetch` with `{ "sourceName": "gutenberg", "chapter": { ... } }`
 
-Hosts are allowlisted (`gutenberg.org` / `www.gutenberg.org`). Private and loopback addresses are rejected. Requests are serialized per host (default 1.5s + jitter) and checked against `robots.txt`.
+Default allowed remote hosts include `gutenberg.org`, `www.gutenberg.org`, `en.wikisource.org`, `www.wikisource.org`, `en.wikipedia.org`, and `www.wikipedia.org`. Wikisource and Wikipedia use `/wiki/<Title>` HTML pages, not MediaWiki API routes. Robots handling is fail-closed for unreachable, timeout, 5xx, redirect, and indeterminate responses; 404/410 means no rules. Requests to private, loopback, and unsafe unresolved addresses are rejected.
 
-Robots handling is fail-closed: a missing `404` or `410` is treated as "no rules"; unreachable hosts, DNS failures, timeouts, 5xx responses, redirects, and other indeterminate responses block scraping. The `robots.txt` request itself uses the same allowlist and DNS SSRF guard as source requests.
+The optional `GenericArticleSource` has no site entries by default. Enabling a site requires adding its exact host to the allowlist and recording the site owner's written permission for automated personal use in `permissionNote`; see [DEPLOYMENT.md](./docs/DEPLOYMENT.md).
 
-## Tests
+## Tests and CSS
 
-```bash
-dotnet test NovelReader.sln
+From the solution directory:
+
+```powershell
+dotnet test .\NovelReader.sln
+Set-Location .\src\NovelReader.Client
+npm run test:import
+npm run css:build
 ```
 
 ## Docker
 
-```bash
+From the solution directory:
+
+```powershell
 docker build -t novel-reader .
 docker run --rm -p 8080:8080 novel-reader
 ```
 
-Then open http://localhost:8080.
+Open http://localhost:8080. Public deployments must use HTTPS for service-worker offline support and PWA installation. See [DEPLOYMENT.md](./docs/DEPLOYMENT.md) for configuration and hosting details.
 
 ## Solution layout
 
-- `src/NovelReader.Server` — host, scraping, `/api`
-- `src/NovelReader.Client` — Blazor WASM UI, IndexedDB, PWA
+- `src/NovelReader.Server` — host, scraping, and `/api`
+- `src/NovelReader.Client` — Blazor UI, IndexedDB, local import, and PWA assets
 - `src/NovelReader.Shared` — DTOs and `INovelSource`
-- `tests/NovelReader.Tests` — xUnit + bUnit
+- `tests/NovelReader.Tests` — .NET unit and component tests
 
-## Packages added (and why)
+## Key packages
 
-- **AngleSharp** — parse Gutenberg HTML and sanitize chapter markup (no HTML parser in the BCL)
-- **idb** — small IndexedDB wrapper, bundled with esbuild (no remote scripts)
-- **esbuild** — local bundle of the IndexedDB module
-- **tailwindcss / @tailwindcss/cli** — CSS build, no CDN
-- **bunit** — component tests
+- **AngleSharp** — parse source HTML and sanitize remote chapter markup.
+- **JSZip** — read local EPUB and image archives in the browser; no additional package was needed for image support.
+- **idb** — IndexedDB wrapper, bundled locally with esbuild.
+- **Tailwind CSS / `@tailwindcss/cli`** — local CSS build, no CDN.
+- **bUnit** — Blazor component tests.
+- **LinkeDOM** and **fake-indexeddb** — DOM and IndexedDB test environments for local import tests.

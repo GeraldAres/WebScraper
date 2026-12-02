@@ -1,22 +1,38 @@
 @page "/read/{SourceName}/{NovelId}/{ChapterId?}"
 @page "/reader/{SourceName}/{NovelId}/{ChapterId?}"
+@implements IAsyncDisposable
 @using NovelReader.Client.Data
 @inject OfflineStore Store
 @inject NavigationManager Nav
 @inject NetworkStatusService Network
+@inject IJSRuntime JS
 
 <PageTitle>@(_chapter?.Title ?? "Reader") · @AppInfo.ShortName</PageTitle>
 
 @if (_missing)
 {
-    <EmptyState Title="Chapter not saved"
-                Message="Download this chapter from the novel page first. The reader only opens copies stored in this browser."
-                ActionHref="@($"/novels/{SourceName}/{NovelId}")"
-                ActionText="Open novel" />
+    @if (_storageError is not null)
+    {
+        <PageHeader Title="Reader unavailable" Subtitle="The saved chapter could not be loaded from this browser." />
+        <p class="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100" role="alert">@_storageError</p>
+        <a href="/" class="mt-4 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-stone-100 dark:hover:bg-zinc-800">Return to Library</a>
+    }
+    else
+    {
+        <PageHeader Title="Chapter not saved" Subtitle="This chapter is not available in this browser." />
+        <EmptyState Title="Chapter not saved"
+                    Message="Download this chapter from the novel page first. The reader only opens copies stored in this browser."
+                    ActionHref="@($"/novels/{SourceName}/{Uri.EscapeDataString(NovelId)}")"
+                    ActionText="Open novel" />
+    }
 }
 else
 {
-    <div class="relative" tabindex="0" @onkeydown="OnKey">
+    <div class="relative">
+        @if (_progressError is not null)
+        {
+            <p class="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100" role="status">@_progressError</p>
+        }
         <div class="sticky top-14 z-20 -mx-4 mb-4 flex min-h-14 items-center gap-2 border-b border-stone-200 bg-stone-50/95 px-4 backdrop-blur lg:top-0 dark:border-zinc-800 dark:bg-zinc-950/95">
             <button type="button"
                     class="inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm hover:bg-stone-100 lg:hidden dark:hover:bg-zinc-800"
@@ -31,27 +47,75 @@ else
                 <button type="button"
                         class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm hover:bg-stone-100 disabled:opacity-50 dark:hover:bg-zinc-800"
                         disabled="@(_previous is null)"
+                        aria-label="Read previous chapter"
                         @onclick="GoPrevious">
                     Previous
                 </button>
                 <button type="button"
                         class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm hover:bg-stone-100 disabled:opacity-50 dark:hover:bg-zinc-800"
                         disabled="@(_next is null)"
+                        aria-label="Read next chapter"
                         @onclick="GoNext">
                     Next
                 </button>
             </div>
         </div>
 
-        <div class="flex gap-8">
-            <aside class="hidden w-72 shrink-0 lg:block">
-                <h2 class="mb-3 text-sm font-semibold">Chapters</h2>
-                <ChapterList @ref="_chapterList" Chapters="_chapters" ActiveId="@ChapterId" DownloadedIds="_downloaded" />
-            </aside>
+        <div class="flex flex-row-reverse gap-8">
             <article class="reader-prose mx-auto min-w-0 max-w-prose font-serif text-lg leading-8 text-stone-800 dark:text-stone-200">
                 <h1 class="mb-4 font-sans text-2xl font-semibold text-stone-900 dark:text-stone-50">@(_chapter?.Title ?? "Chapter")</h1>
-                @((MarkupString)(_chapter?.Html ?? "<p></p>"))
+                <SourceAttribution ArticleTitle="@_novel?.AttributionTitle"
+                                   SourceUrl="@_novel?.AttributionUrl"
+                                   License="@_novel?.AttributionLicense" />
+                @if (_chapter?.ImagePageCount > 0)
+                {
+                    @if (_imageError is not null)
+                    {
+                        <p class="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100" role="alert">@_imageError</p>
+                    }
+                    else if (_imagePageUrls.Count > 0)
+                    {
+                        <section @ref="_imageReader" class="not-prose space-y-4 font-sans" aria-label="Image chapter pages">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex gap-2">
+                                    <button type="button" class="min-h-11 rounded-lg border border-stone-300 px-3 text-sm hover:bg-stone-100 dark:border-zinc-700 dark:hover:bg-zinc-800" aria-pressed="@(!_verticalScrollMode)" @onclick="() => _verticalScrollMode = false">Single page</button>
+                                    <button type="button" class="min-h-11 rounded-lg border border-stone-300 px-3 text-sm hover:bg-stone-100 dark:border-zinc-700 dark:hover:bg-zinc-800" aria-pressed="@_verticalScrollMode" @onclick="() => _verticalScrollMode = true">Vertical scroll</button>
+                                </div>
+                                <p class="text-sm text-stone-600 dark:text-stone-400" role="status" aria-live="polite">
+                                    @(_verticalScrollMode ? $"All {_imagePageUrls.Count} pages" : $"Page {_imagePageIndex + 1} of {_imagePageUrls.Count}")
+                                </p>
+                            </div>
+                            @if (_verticalScrollMode)
+                            {
+                                <div class="space-y-4">
+                                    @for (var index = 0; index < _imagePageUrls.Count; index++)
+                                    {
+                                        <img src="@_imagePageUrls[index]" alt="@($"Page {index + 1}")" loading="lazy" class="mx-auto h-auto max-w-full" />
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="space-y-3">
+                                    <img src="@_imagePageUrls[_imagePageIndex]" alt="@($"Page {_imagePageIndex + 1}")" class="mx-auto max-h-[calc(100vh-15rem)] h-auto max-w-full object-contain" />
+                                    <div class="flex items-center justify-between gap-2">
+                                        <button type="button" class="min-h-11 rounded-lg border border-stone-300 px-3 text-sm hover:bg-stone-100 dark:border-zinc-700 dark:hover:bg-zinc-800" aria-label="Read previous image page" @onclick="() => MoveImagePageAsync(-1)">Previous page</button>
+                                        <button type="button" class="min-h-11 rounded-lg border border-stone-300 px-3 text-sm hover:bg-stone-100 dark:border-zinc-700 dark:hover:bg-zinc-800" aria-label="Read next image page" @onclick="() => MoveImagePageAsync(1)">Next page</button>
+                                    </div>
+                                </div>
+                            }
+                        </section>
+                    }
+                }
+                else
+                {
+                    @((MarkupString)(_chapter?.Html ?? "<p></p>"))
+                }
             </article>
+            <aside class="hidden w-72 shrink-0 lg:block">
+                <h2 class="mb-3 text-sm font-semibold">Chapters</h2>
+                <ChapterList @ref="_desktopChapterList" Chapters="_chapters" ActiveId="@ChapterId" DownloadedIds="_downloaded" />
+            </aside>
         </div>
     </div>
 }
@@ -60,12 +124,15 @@ else
 {
     <div class="fixed inset-0 z-50 lg:hidden">
         <button type="button" class="absolute inset-0 bg-black/50" aria-label="Close chapter list" @onclick="CloseDrawer"></button>
-        <div class="absolute inset-y-0 right-0 flex w-80 max-w-[90vw] flex-col bg-white p-4 shadow-xl dark:bg-zinc-900">
+        <div class="absolute inset-y-0 right-0 flex w-80 max-w-[90vw] flex-col bg-white p-4 shadow-xl dark:bg-zinc-900"
+             role="dialog"
+             aria-modal="true"
+             aria-label="Chapter list">
             <div class="mb-3 flex items-center justify-between">
                 <h2 class="font-semibold">Chapters</h2>
                 <button type="button" class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-stone-100 dark:hover:bg-zinc-800" aria-label="Close chapter list" @onclick="CloseDrawer">✕</button>
             </div>
-            <ChapterList Chapters="_chapters" ActiveId="@ChapterId" DownloadedIds="_downloaded" />
+            <ChapterList @ref="_mobileChapterList" Chapters="_chapters" ActiveId="@ChapterId" DownloadedIds="_downloaded" />
         </div>
     </div>
 }
@@ -82,27 +149,59 @@ else
 
     private bool _drawerOpen;
     private bool _missing;
-    private ChapterList? _chapterList;
+    private bool _focusMobileFilter;
+    private bool _verticalScrollMode;
+    private string? _storageError;
+    private string? _progressError;
+    private string? _imageError;
+    private ElementReference _imageReader;
+    private ChapterList? _desktopChapterList;
+    private ChapterList? _mobileChapterList;
+    private DotNetObjectReference<Reader>? _self;
+    private int? _keyboardBindingId;
+    private int? _imageTouchBindingId;
+    private int _imagePageIndex;
+    private IReadOnlyList<string> _imagePageUrls = [];
     private StoredChapter? _chapter;
     private StoredChapter? _previous;
     private StoredChapter? _next;
+    private StoredNovel? _novel;
     private List<ChapterList.ChapterListItem> _chapters = [];
     private HashSet<string> _downloaded = [];
 
     protected override async Task OnParametersSetAsync()
     {
+        await Store.RevokeImagePageUrlsAsync(_imagePageUrls);
+        _imagePageUrls = [];
+        _imagePageIndex = 0;
+        _imageError = null;
+        if (_imageTouchBindingId is not null)
+        {
+            await JS.InvokeVoidAsync("novelReader.reader.unbindImageTouch", _imageTouchBindingId.Value);
+            _imageTouchBindingId = null;
+        }
+        _missing = false;
+        _storageError = null;
+        _progressError = null;
+        _chapter = null;
+        _previous = null;
+        _next = null;
+        _novel = null;
         try
         {
             await Store.InitializeAsync();
             var novelKey = StoredNovel.MakeId(SourceName, NovelId);
-            var novel = await Store.GetNovelAsync(novelKey);
+            _novel = await Store.GetNovelAsync(novelKey);
             var saved = (await Store.GetChaptersForNovelAsync(novelKey))
                 .OrderBy(c => c.Index)
                 .ThenBy(c => c.ChapterId, StringComparer.Ordinal)
                 .ToList();
             _downloaded = saved.Select(c => c.ChapterId).ToHashSet();
-            _chapters = (novel?.Chapters ?? [])
-                .Select(c => new ChapterList.ChapterListItem(c.ChapterId, c.Title, $"/read/{SourceName}/{NovelId}/{c.ChapterId}"))
+            _chapters = (_novel?.Chapters ?? [])
+                .Select(c => new ChapterList.ChapterListItem(
+                    c.ChapterId,
+                    c.Title,
+                    $"/read/{SourceName}/{Uri.EscapeDataString(NovelId)}/{Uri.EscapeDataString(c.ChapterId)}"))
                 .ToList();
 
             if (saved.Count == 0)
@@ -112,21 +211,48 @@ else
             }
 
             var currentId = ChapterId ?? saved[0].ChapterId;
-            _chapter = saved.FirstOrDefault(c => c.ChapterId == currentId);
+            _chapter = saved.FirstOrDefault(c =>
+                c.ChapterId == currentId || Uri.EscapeDataString(c.ChapterId).Equals(currentId, StringComparison.OrdinalIgnoreCase));
             _missing = _chapter is null;
             if (_chapter is not null)
             {
+                if (_chapter.ImagePageCount > 0)
+                {
+                    _imagePageUrls = await Store.GetImagePageUrlsAsync(novelKey, _chapter.ChapterId);
+                    if (_imagePageUrls.Count != _chapter.ImagePageCount)
+                    {
+                        await Store.RevokeImagePageUrlsAsync(_imagePageUrls);
+                        _imagePageUrls = [];
+                        _imageError = "Some saved image pages are missing from browser storage. Re-import this archive to restore them.";
+                    }
+                }
+
                 var index = saved.FindIndex(c => c.ChapterId == _chapter.ChapterId);
                 _previous = index > 0 ? saved[index - 1] : null;
                 _next = index >= 0 && index < saved.Count - 1 ? saved[index + 1] : null;
                 if (ChapterId is null)
                 {
-                    Nav.NavigateTo($"/read/{SourceName}/{NovelId}/{_chapter.ChapterId}", replace: true);
+                    Nav.NavigateTo(BuildReaderUrl(_chapter.ChapterId), replace: true);
+                }
+                if (_novel is not null && _novel.LastReadIndex != _chapter.Index)
+                {
+                    _novel.LastReadIndex = _chapter.Index;
+                    try
+                    {
+                        await Store.PutNovelAsync(_novel);
+                    }
+                    catch (JSException)
+                    {
+                        _progressError = "Reading progress could not be saved, but this chapter is still available.";
+                    }
                 }
             }
         }
-        catch (JSException)
+        catch (JSException ex)
         {
+            _storageError = ex.Message.Contains("quota", StringComparison.OrdinalIgnoreCase)
+                ? "Browser storage is full. Free storage or delete a saved novel, then reload this chapter."
+                : "Browser storage is unavailable or the saved chapter data could not be read.";
             _missing = true;
         }
     }
@@ -135,7 +261,7 @@ else
     {
         if (_previous is not null)
         {
-            Nav.NavigateTo($"/read/{SourceName}/{NovelId}/{_previous.ChapterId}");
+            Nav.NavigateTo(BuildReaderUrl(_previous.ChapterId));
         }
     }
 
@@ -143,28 +269,138 @@ else
     {
         if (_next is not null)
         {
-            Nav.NavigateTo($"/read/{SourceName}/{NovelId}/{_next.ChapterId}");
+            Nav.NavigateTo(BuildReaderUrl(_next.ChapterId));
         }
     }
 
-    private async Task OnKey(KeyboardEventArgs e)
+    private string BuildReaderUrl(string chapterId) =>
+        $"/read/{SourceName}/{Uri.EscapeDataString(NovelId)}/{Uri.EscapeDataString(chapterId)}";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        switch (e.Key)
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            _keyboardBindingId = await JS.InvokeAsync<int>("novelReader.reader.bindKeys", _self);
+        }
+        else if (_focusMobileFilter && _mobileChapterList is not null)
+        {
+            _focusMobileFilter = false;
+            await _mobileChapterList.FocusFilterAsync();
+        }
+        if (_imagePageUrls.Count > 0 && _imageTouchBindingId is null && _self is not null)
+        {
+            _imageTouchBindingId = await JS.InvokeAsync<int>("novelReader.reader.bindImageTouch", _imageReader, _self);
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnReaderKey(string key)
+    {
+        switch (key)
         {
             case "Escape":
                 CloseDrawer();
                 break;
             case "ArrowLeft":
-                GoPrevious();
+                if (_imagePageUrls.Count > 0)
+                {
+                    await MoveImagePageAsync(-1);
+                }
+                else
+                {
+                    GoPrevious();
+                }
                 break;
             case "ArrowRight":
-                GoNext();
+                if (_imagePageUrls.Count > 0)
+                {
+                    await MoveImagePageAsync(1);
+                }
+                else
+                {
+                    GoNext();
+                }
                 break;
-            case "/" when _chapterList is not null:
-                await _chapterList.FocusFilterAsync();
+            case "/":
+                var useDesktopList = await JS.InvokeAsync<bool>("novelReader.reader.isDesktop");
+                if (useDesktopList && _desktopChapterList is not null)
+                {
+                    await _desktopChapterList.FocusFilterAsync();
+                }
+                else if (!useDesktopList)
+                {
+                    _focusMobileFilter = true;
+                    _drawerOpen = true;
+                    await InvokeAsync(StateHasChanged);
+                }
                 break;
         }
     }
 
+    [JSInvokable]
+    public Task OnImageSwipe(string direction)
+    {
+        if (direction == "previous")
+        {
+            return MoveImagePageAsync(-1);
+        }
+        else if (direction == "next")
+        {
+            return MoveImagePageAsync(1);
+        }
+        return Task.CompletedTask;
+    }
+
+    private async Task MoveImagePageAsync(int delta)
+    {
+        var target = _imagePageIndex + delta;
+        if (target >= 0 && target < _imagePageUrls.Count)
+        {
+            _imagePageIndex = target;
+            if (_verticalScrollMode)
+            {
+                await JS.InvokeVoidAsync("novelReader.reader.scrollImagePage", _imageReader, target);
+            }
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (target < 0)
+        {
+            GoPrevious();
+        }
+        else if (target >= _imagePageUrls.Count)
+        {
+            GoNext();
+        }
+    }
+
     private void CloseDrawer() => _drawerOpen = false;
+
+    public async ValueTask DisposeAsync()
+    {
+        await Store.RevokeImagePageUrlsAsync(_imagePageUrls);
+        if (_keyboardBindingId is not null)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("novelReader.reader.unbindKeys", _keyboardBindingId.Value);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+        if (_imageTouchBindingId is not null)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("novelReader.reader.unbindImageTouch", _imageTouchBindingId.Value);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+        _self?.Dispose();
+    }
 }
