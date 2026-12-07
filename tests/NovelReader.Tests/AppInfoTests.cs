@@ -7,7 +7,7 @@ public sealed class AppInfoTests
     [Fact]
     public void Exposes_product_name_and_version()
     {
-        Assert.Equal("Web Novel Offline Reader", AppInfo.Name);
+        Assert.Equal("Leaflight Reader", AppInfo.Name);
         Assert.False(string.IsNullOrWhiteSpace(AppInfo.Version));
     }
 }

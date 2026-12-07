@@ -4,12 +4,15 @@
   "type": "module",
   "description": "Local Tailwind CLI build for the Blazor client. No runtime CDN.",
   "scripts": {
-    "css:build": "npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --minify",
-    "css:watch": "npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --watch",
+    "fonts:copy": "node Scripts/copy-fonts.js",
+    "css:build": "npm run fonts:copy && npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --minify",
+    "css:watch": "npm run fonts:copy && npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --watch",
     "js:build": "npx esbuild Scripts/offline-db.js --bundle --format=esm --outfile=wwwroot/js/offline-db.js && npx esbuild Scripts/local-import.js --bundle --format=esm --outfile=wwwroot/js/local-import.js",
     "test:import": "node --test Scripts/local-import.test.js"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/lora": "^5.3.1",
     "idb": "^8.0.3",
     "jszip": "^3.10.2"
   },

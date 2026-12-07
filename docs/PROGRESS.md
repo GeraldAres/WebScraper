@@ -77,17 +77,37 @@
 - Updated README, `docs/USER_GUIDE.md`, `docs/DEPLOYMENT.md`, and `docs/MANUAL_QA.md` for all five numbered items, including browser-only checks and generic-source permission requirements.
 - Updated `.github/copilot-instructions.md` for current sources, local image storage/reading, development-only demo, and generic-source safeguards.
 
+## Part F: Supabase cloud library — implementation added; live project setup pending
+
+- Added an idempotent `supabase/schema.sql` with profiles, novels, chapters, reading progress, bookmarks, indexes, signup profile trigger, and RLS policies for all tables. Child-row policies also require an owned parent novel.
+- Chose direct Supabase Auth/PostgREST REST calls from the Blazor WASM client instead of `supabase-csharp`: this keeps the browser integration on standard `HttpClient`/CORS and makes the public anon key and user bearer token explicit, with no server proxy for user data.
+- Added `/api/config` backed only by `Supabase:Url` and `Supabase:AnonKey`, .NET user-secrets support, `.env.example`, and `.env` ignores. No Supabase values are stored in `appsettings.json`; never use a `service_role` key.
+- Added email/password auth, persisted/refreshable sessions, guest mode, sync state, library/chapters/bookmarks/progress REST operations, IndexedDB pull/push, timestamp-based progress merge, and a queued offline cloud-delete operation.
+- Added cloud metadata editing, confirmation-based cloud deletion, bookmark note create/edit/delete, and scroll-position persistence for the reader.
+- Supabase account setup, real RLS behavior, email confirmation, cross-browser sync, and deployment remain unverified until a real Supabase project and hosting account are configured. Image archive Blobs remain device-local because the schema stores text chapter content.
+
+## Part G: Client architecture and design — implementation added; final validation pending
+
+- Added service contracts for auth, cloud library, offline storage, sync, downloads, theme, and toasts, registered the browser implementations through DI, and moved page dependencies toward interfaces.
+- Added focused sync timestamp, auth session, and Supabase user-scope tests.
+- Redesigned the Library as a responsive bookshelf with a hero, continue-reading shelf, curated Gutenberg starters, generated covers, filtering/sorting, and grid/list layouts.
+- Added a warm paper-and-ink design system, local Lora/Inter font files copied from the SIL Open Font licensed `@fontsource` packages, reader theme/size/spacing/width controls, a scroll-progress indicator, saved scroll position, and accessible toast/status feedback.
+- Final Release build, full .NET tests, JS tests, Tailwind build, real-browser console/viewport checks, and live Supabase checks are pending for this rubric pass.
+
 ## Final validation
 
-- `dotnet clean .\NovelReader.sln -c Release` — passed.
-- `dotnet build .\NovelReader.sln -c Release` — passed with 0 warnings and 0 errors.
-- `dotnet test .\NovelReader.sln -c Release` — passed, 46/46 tests (full build-enabled test run).
-- `npm run test:import` — passed, 8/8 tests.
-- `npm run css:build` — passed.
-- Live `/robots.txt` behavior was checked for the Wikimedia paths before implementation; no live scraping tests or real-browser checks were run.
+- Updated the deployment guide for Render (primary) and Fly.io (alternative), environment configuration, trusted forwarded-header proxies, health/config checks, and post-deploy smoke tests.
+- Added `docs/RUBRIC_CHECKLIST.md` to map implementation to the grading criteria and mark live/manual verification explicitly.
+- Forwarded-header handling now retains the framework's loopback trust defaults and accepts additional proxy IPs/CIDRs only through explicit configuration; malformed configured entries fail startup.
+- Fixed malformed `wwwroot/js/app.js` structure that prevented the global interop namespace from loading, added an IndexedDB-upgrade timeout/recovery message for stale app tabs, and added a `/novel/{id}` route that resolves saved novels to their canonical source route.
+- Validation: final `dotnet clean` and Release `dotnet build` succeeded with 0 warnings and 0 errors; full Release `dotnet test --no-build` passed 50/50; `npm run test:import` passed 8/8; `node --check` passed for `app.js` and `offline-db.js`; `npm run css:build` completed successfully as part of the clean Release build.
+- Browser smoke check on a fresh local origin: Library rendered, JS namespace initialized, no console errors or failed assets, and `/library`, `/novel/test`, `/novel/gutenberg/123`, `/reader/gutenberg/123/1`, and `/settings` returned HTTP 200 with appropriate empty/not-saved states. Health/config endpoints returned HTTP 200. A pre-existing open tab holding the old IndexedDB version was observed and now produces a clear recovery message rather than an indefinite spinner.
+- Responsive browser sweep: 20 route/viewport combinations across `/library`, `/add`, `/novel/test`, `/reader/gutenberg/123/1`, and `/settings` at 360, 768, 1280, and 1920 px returned HTTP 200 with no horizontal overflow or console errors. Reader content with an actually saved chapter, offline mode, keyboard/touch use, and live authentication were not part of this empty-state sweep.
+- Live `/robots.txt` behavior was checked for the Wikimedia paths before implementation; no live scraping tests were run. A local browser smoke check was performed as recorded above; the remaining manual QA list is still unchecked.
 
 ## Known issues / unverified
 
 - Real-browser airplane-mode, installation, keyboard/touch-only, storage-quota, and 360/768/1280/1920 px viewport checks remain unchecked in `docs/MANUAL_QA.md`.
 - Wikimedia, generic-source, and local-import automated tests use saved fixtures; no live source scraping test was run. Generic-site selectors still require deployment-specific verification against an approved site.
 - Local imported EPUB/TXT/image data remains subject to each browser's IndexedDB quota and persistent-storage policy.
+- Supabase project setup, live auth/RLS/second-browser CRUD, Render/Fly hosting, public HTTPS URL, and production console/network checks remain unverified without project credentials and hosting access.

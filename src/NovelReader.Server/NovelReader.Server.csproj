@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>NovelReader.Server</RootNamespace>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <UserSecretsId>leaflight-reader-local-development-61af2f11</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

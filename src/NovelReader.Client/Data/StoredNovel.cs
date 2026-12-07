@@ -18,6 +18,11 @@ public sealed class StoredNovel
     public int ChapterCount { get; set; }
     public int DownloadedCount { get; set; }
     public int LastReadIndex { get; set; } = -1;
+    public string? CloudId { get; set; }
+    public string? CloudOwnerId { get; set; }
+    public DateTimeOffset? UpdatedUtc { get; set; }
+    public DateTimeOffset? ProgressUpdatedUtc { get; set; }
+    public double ProgressScrollPosition { get; set; }
     public bool IsLocalImport { get; set; }
     public DateTimeOffset AddedUtc { get; set; }
     public List<ChapterRef> Chapters { get; set; } = [];
@@ -66,6 +71,7 @@ public sealed class StoredNovel
             DownloadedCount = downloadedCount,
             LastReadIndex = -1,
             AddedUtc = DateTimeOffset.UtcNow,
+            UpdatedUtc = DateTimeOffset.UtcNow,
             Chapters = resolved.Chapters.ToList()
         };
     }

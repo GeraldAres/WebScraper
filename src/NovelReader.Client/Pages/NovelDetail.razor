@@ -3,11 +3,22 @@
 @using NovelReader.Client.Data
 @using NovelReader.Client.Downloads
 @inject ResolvedNovelCache Cache
-@inject OfflineStore Store
-@inject LibraryDownloadService Downloads
+@inject IOfflineStore Store
+@inject IDownloadService Downloads
 @inject NetworkStatusService Network
+@inject ISyncService Sync
+@inject IToastService Toast
 
 <PageTitle>@( _novel?.Metadata.Title ?? "Novel") · @AppInfo.ShortName</PageTitle>
+
+@if (_novel is not null)
+{
+    <nav class="mb-5 flex min-w-0 items-center gap-2 text-sm text-stone-600 dark:text-stone-400" aria-label="Breadcrumb">
+        <a href="/" class="shrink-0 hover:text-teal-800 dark:hover:text-teal-300">Library</a>
+        <span aria-hidden="true">/</span>
+        <span class="truncate font-medium text-stone-900 dark:text-stone-100">@_novel.Metadata.Title</span>
+    </nav>
+}
 
 @if (_loading)
 {
@@ -48,6 +59,33 @@ else
                 <div class="aspect-[3/4] w-40 rounded-lg bg-stone-200 sm:w-48 dark:bg-zinc-800" aria-hidden="true"></div>
             }
             <PageHeader Title="@meta.Title" Subtitle="@(meta.Author ?? "Unknown author")" />
+            @if (_storedNovel is not null)
+            {
+                <details class="rounded-xl border border-stone-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+                    <summary class="min-h-8 cursor-pointer text-sm font-medium">Edit book details</summary>
+                    <div class="mt-3 space-y-3">
+                        <div>
+                            <label for="novel-title" class="block text-sm">Title</label>
+                            <input id="novel-title" @bind="_editTitle" class="mt-1 min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" />
+                        </div>
+                        <div>
+                            <label for="novel-author" class="block text-sm">Author</label>
+                            <input id="novel-author" @bind="_editAuthor" class="mt-1 min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" />
+                        </div>
+                        <button type="button" class="min-h-11 rounded-lg bg-teal-800 px-4 text-sm font-medium text-white hover:bg-teal-900 disabled:opacity-60 dark:bg-teal-400 dark:text-zinc-950" disabled="@_savingDetails" @onclick="SaveDetailsAsync">
+                            @(_savingDetails ? "Saving…" : "Save details")
+                        </button>
+                        @if (_detailsMessage is not null)
+                        {
+                            <p class="text-sm text-teal-800 dark:text-teal-300" role="status">@_detailsMessage</p>
+                        }
+                        @if (_detailsError is not null)
+                        {
+                            <p class="text-sm text-red-700 dark:text-red-400" role="alert">@_detailsError</p>
+                        }
+                    </div>
+                </details>
+            }
             <SourceAttribution ArticleTitle="@meta.AttributionTitle"
                                SourceUrl="@meta.AttributionUrl"
                                License="@meta.AttributionLicense" />
@@ -187,6 +225,7 @@ else
     public string Id { get; set; } = "";
 
     private ResolveNovelResponse? _novel;
+    private StoredNovel? _storedNovel;
     private List<ChapterList.ChapterListItem> _chapters = [];
     private HashSet<string> _downloadedIds = [];
     private string? _selectedId;
@@ -199,6 +238,11 @@ else
     private DownloadProgress? _progress;
     private DownloadJobResult? _result;
     private IReadOnlyList<StoredJob> _interruptedJobs = [];
+    private string _editTitle = "";
+    private string _editAuthor = "";
+    private string? _detailsMessage;
+    private string? _detailsError;
+    private bool _savingDetails;
 
     private ChapterRef? SelectedChapter =>
         _novel?.Chapters.FirstOrDefault(c => c.ChapterId == _selectedId);
@@ -214,6 +258,7 @@ else
         _storageError = null;
         _result = null;
         _progress = null;
+        _storedNovel = null;
         try
         {
             _novel = Cache.Get(SourceName, Id);
@@ -222,9 +267,16 @@ else
             var stored = await Store.GetNovelAsync(storedId);
             if (stored is not null)
             {
+                _storedNovel = stored;
                 _novel = stored.ToResolved();
                 var saved = await Store.GetChaptersForNovelAsync(storedId);
                 _downloadedIds = saved.Select(c => c.ChapterId).ToHashSet();
+            }
+            else if (_novel is not null)
+            {
+                _storedNovel = StoredNovel.FromResolved(_novel, 0);
+                await Store.PutNovelAsync(_storedNovel);
+                await Sync.SyncAsync();
             }
             _interruptedJobs = (await Store.GetJobsForNovelAsync(storedId))
                 .Where(j => j.Status == "interrupted")
@@ -238,6 +290,11 @@ else
         }
         finally
         {
+            if (_storedNovel is not null)
+            {
+                _editTitle = _storedNovel.Title;
+                _editAuthor = _storedNovel.Author ?? "";
+            }
             BindChapters();
             _loading = false;
         }
@@ -327,6 +384,11 @@ else
             var storedId = StoredNovel.MakeId(SourceName, Id);
             var saved = await Store.GetChaptersForNovelAsync(storedId);
             _downloadedIds = saved.Select(c => c.ChapterId).ToHashSet();
+            await Sync.SyncAsync();
+            if (_result.Completed > 0)
+            {
+                Toast.Show($"Saved {_result.Completed} chapter(s) on this device.");
+            }
         }
         catch (HttpRequestException)
         {
@@ -343,6 +405,43 @@ else
         finally
         {
             _busy = false;
+        }
+    }
+
+    private async Task SaveDetailsAsync()
+    {
+        if (_storedNovel is null || _novel is null)
+        {
+            return;
+        }
+
+        var title = _editTitle.Trim();
+        if (title.Length == 0)
+        {
+            _detailsError = "A book title is required.";
+            _detailsMessage = null;
+            return;
+        }
+
+        _savingDetails = true;
+        _detailsError = null;
+        _detailsMessage = null;
+        try
+        {
+            _storedNovel.Title = title;
+            _storedNovel.Author = string.IsNullOrWhiteSpace(_editAuthor) ? null : _editAuthor.Trim();
+            await Sync.UpdateNovelAsync(_storedNovel);
+            _novel = _storedNovel.ToResolved();
+            _detailsMessage = "Book details saved.";
+            Toast.Show("Book details saved on this device.");
+        }
+        catch (JSException)
+        {
+            _detailsError = "The updated details could not be saved on this device.";
+        }
+        finally
+        {
+            _savingDetails = false;
         }
     }
 }

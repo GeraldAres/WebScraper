@@ -1,68 +1,189 @@
 @page "/"
 @page "/library"
+@implements IDisposable
 @using NovelReader.Client.Data
-@inject OfflineStore Store
+@inject IOfflineStore Store
+@inject AuthService Auth
+@inject ISyncService Sync
+@inject IToastService Toast
 @inject IJSRuntime JS
 
 <PageTitle>Library · @AppInfo.ShortName</PageTitle>
-<PageHeader Title="Library" Subtitle="Novels saved on this device. Nothing is stored on the server." />
 
 @if (_loading)
 {
-    <p class="text-sm text-stone-600 dark:text-stone-400" role="status" aria-live="polite">Loading library…</p>
+    <div class="space-y-4" role="status" aria-live="polite">
+        <div class="h-56 animate-pulse rounded-3xl bg-stone-200 dark:bg-zinc-800"></div>
+        <p class="text-sm text-stone-600 dark:text-stone-400">Opening your bookshelf…</p>
+    </div>
 }
 else if (_error is not null)
 {
     <div class="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100" role="alert">
-        @_error
+        <p>@_error</p>
+        <button type="button" class="mt-3 min-h-11 rounded-lg border border-current px-4 font-medium" @onclick="LoadLibraryAsync">Try again</button>
     </div>
-}
-else if (_novels.Count == 0)
-{
-    <EmptyState Title="Your library is empty"
-                Message="Add a public-domain novel from Gutenberg, then download chapters to keep them offline."
-                ActionHref="/add"
-                ActionText="Add a novel" />
 }
 else
 {
-    <div class="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-        @foreach (var novel in _novels)
-        {
-            <NovelCard Title="@novel.Title"
-                       Author="@novel.Author"
-                       CoverUrl="@novel.CoverUrl"
-                       Href="@($"/novels/{novel.SourceName}/{Uri.EscapeDataString(novel.SourceId)}")"
-                       Id="@novel.Id"
-                       Progress="@novel.Progress"
-                       ShowDelete="true"
-                       OnDelete="DeleteNovelAsync" />
-        }
-    </div>
+    <section class="relative mb-10 overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-stone-900 via-teal-950 to-slate-950 px-6 py-8 text-white shadow-xl sm:px-9 sm:py-11">
+        <div class="relative z-10 max-w-2xl">
+            <p class="text-xs font-semibold uppercase tracking-[0.2em] text-teal-200">A quiet place for good stories</p>
+            <h1 class="mt-3 font-serif text-4xl font-semibold leading-tight sm:text-5xl">Keep the next chapter close.</h1>
+            <p class="mt-4 max-w-xl text-sm leading-6 text-stone-200 sm:text-base">Collect public-domain books, save chapters for the journey, and make time to read—online or away from it all.</p>
+            <div class="mt-6 flex flex-wrap gap-3">
+                <a href="/add" class="inline-flex min-h-11 items-center justify-center rounded-full bg-amber-300 px-5 text-sm font-semibold text-stone-950 transition hover:bg-amber-200">Add a novel</a>
+                <a href="/settings" class="inline-flex min-h-11 items-center justify-center rounded-full border border-white/40 px-5 text-sm font-medium text-white transition hover:bg-white/10">@(Auth.IsSignedIn ? "Cloud library" : "Sign in to sync")</a>
+            </div>
+        </div>
+        <div class="pointer-events-none absolute -right-8 -top-10 hidden h-72 w-72 rotate-6 rounded-[2rem] border border-white/15 bg-white/[0.04] p-5 sm:block" aria-hidden="true">
+            <div class="h-full rounded-[1.4rem] border border-white/10 bg-gradient-to-br from-amber-100/20 to-transparent"></div>
+        </div>
+    </section>
+
+    @if (_novels.Count == 0)
+    {
+        <section class="mb-10 rounded-2xl border border-dashed border-stone-300 bg-white/70 p-6 text-center dark:border-zinc-700 dark:bg-zinc-900/60">
+            <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-3xl text-amber-900 dark:bg-amber-950 dark:text-amber-200" aria-hidden="true">✦</div>
+            <h2 class="mt-4 font-serif text-2xl font-semibold">Your next favorite is waiting.</h2>
+            <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-stone-600 dark:text-stone-400">Start with a classic from the public domain, or bring in a book you already have.</p>
+            <a href="/add" class="mt-4 inline-flex min-h-11 items-center rounded-full bg-teal-800 px-5 text-sm font-semibold text-white hover:bg-teal-900 dark:bg-teal-400 dark:text-zinc-950">Find a novel</a>
+        </section>
+    }
+
+    @if (_novels.Any(novel => novel.LastReadIndex >= 0))
+    {
+        <section class="mb-10" aria-labelledby="continue-heading">
+            <div class="mb-4">
+                <p class="text-xs font-semibold uppercase tracking-[0.16em] text-teal-800 dark:text-teal-300">Pick up where you left off</p>
+                <h2 id="continue-heading" class="mt-1 font-serif text-2xl font-semibold">Continue reading</h2>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                @foreach (var novel in _novels.Where(n => n.LastReadIndex >= 0).OrderByDescending(n => n.ProgressUpdatedUtc ?? n.UpdatedUtc ?? n.AddedUtc).Take(3))
+                {
+                    var chapter = novel.Chapters.FirstOrDefault(c => c.Index == novel.LastReadIndex);
+                    var href = chapter is null
+                        ? $"/novels/{novel.SourceName}/{Uri.EscapeDataString(novel.SourceId)}"
+                        : $"/read/{novel.SourceName}/{Uri.EscapeDataString(novel.SourceId)}/{Uri.EscapeDataString(chapter.ChapterId)}";
+                    <a href="@href" class="flex min-h-28 items-center gap-4 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900">
+                        <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-[5px] border-teal-700/20 text-xs font-semibold text-teal-900 dark:border-teal-300/20 dark:text-teal-200"
+                             style="@($"background: conic-gradient(#0f766e {Math.Clamp(novel.Progress, 0, 1) * 100}%, transparent 0)")">
+                            <span class="flex h-12 w-12 items-center justify-center rounded-full bg-white dark:bg-zinc-900">@($"{(int)Math.Round(novel.Progress * 100)}%")</span>
+                        </div>
+                        <span class="min-w-0">
+                            <span class="block truncate font-serif text-lg font-semibold">@novel.Title</span>
+                            <span class="mt-1 block truncate text-sm text-stone-600 dark:text-stone-400">@(chapter?.Title ?? "Continue reading")</span>
+                        </span>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+
+    @if (_visibleNovels.Count > 0)
+    {
+        <section aria-labelledby="library-heading">
+            <div class="mb-5 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                    <p class="text-xs font-semibold uppercase tracking-[0.16em] text-teal-800 dark:text-teal-300">Your bookshelf</p>
+                    <h2 id="library-heading" class="mt-1 font-serif text-2xl font-semibold">Library <span class="font-sans text-sm font-normal text-stone-500">· @_visibleNovels.Count</span></h2>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <label class="sr-only" for="library-filter">Filter your library</label>
+                    <input id="library-filter" type="search" placeholder="Find a book" @bind="_filter" @bind:event="oninput" @bind:after="RefreshVisibleNovels"
+                           class="min-h-11 w-40 rounded-xl border border-stone-300 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900 sm:w-52" />
+                    <label class="sr-only" for="library-sort">Sort your library</label>
+                    <select id="library-sort" @bind="_sort" @bind:after="RefreshVisibleNovels" class="min-h-11 rounded-xl border border-stone-300 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900">
+                        <option value="recent">Recently added</option>
+                        <option value="title">Title A–Z</option>
+                        <option value="progress">Reading progress</option>
+                    </select>
+                    <div class="flex rounded-xl border border-stone-300 p-1 dark:border-zinc-700" role="group" aria-label="Library layout">
+                        <button type="button" class="@ViewButtonClass("grid")" aria-pressed="@(!_compact)" @onclick="() => _compact = false">Grid</button>
+                        <button type="button" class="@ViewButtonClass("list")" aria-pressed="@_compact" @onclick="() => _compact = true">List</button>
+                    </div>
+                </div>
+            </div>
+            @if (_visibleNovels.Count == 0)
+            {
+                <p class="rounded-xl border border-stone-200 bg-white p-5 text-sm text-stone-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-stone-400">No books match that title or author. Try a different search.</p>
+            }
+            else
+            {
+                <div class="@(_compact ? "space-y-3" : "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6")">
+                    @foreach (var novel in _visibleNovels)
+                    {
+                        <NovelCard Title="@novel.Title"
+                                   Author="@(novel.Author ?? "Unknown author")"
+                                   CoverUrl="@novel.CoverUrl"
+                                   Href="@($"/novels/{novel.SourceName}/{Uri.EscapeDataString(novel.SourceId)}")"
+                                   Id="@novel.Id"
+                                   Progress="@novel.Progress"
+                                   Compact="@_compact"
+                                   ShowDelete="true"
+                                   OnDelete="DeleteNovelAsync" />
+                    }
+                </div>
+            }
+        </section>
+    }
+
+    <section class="mt-12 rounded-2xl border border-stone-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900" aria-labelledby="starter-heading">
+        <p class="text-xs font-semibold uppercase tracking-[0.16em] text-teal-800 dark:text-teal-300">A few timeless places to begin</p>
+        <h2 id="starter-heading" class="mt-1 font-serif text-2xl font-semibold">Classics, ready when you are</h2>
+        <div class="mt-4 grid gap-3 sm:grid-cols-3">
+            <a href="/add?url=https%3A%2F%2Fwww.gutenberg.org%2Febooks%2F1342" class="rounded-xl border border-stone-200 p-4 transition hover:border-teal-700 hover:bg-teal-50 dark:border-zinc-700 dark:hover:bg-teal-950">
+                <span class="font-serif text-lg font-semibold">Pride and Prejudice</span><span class="mt-1 block text-sm text-stone-600 dark:text-stone-400">Jane Austen · Gutenberg</span>
+            </a>
+            <a href="/add?url=https%3A%2F%2Fwww.gutenberg.org%2Febooks%2F84" class="rounded-xl border border-stone-200 p-4 transition hover:border-teal-700 hover:bg-teal-50 dark:border-zinc-700 dark:hover:bg-teal-950">
+                <span class="font-serif text-lg font-semibold">Frankenstein</span><span class="mt-1 block text-sm text-stone-600 dark:text-stone-400">Mary Shelley · Gutenberg</span>
+            </a>
+            <a href="/add?url=https%3A%2F%2Fwww.gutenberg.org%2Febooks%2F11" class="rounded-xl border border-stone-200 p-4 transition hover:border-teal-700 hover:bg-teal-50 dark:border-zinc-700 dark:hover:bg-teal-950">
+                <span class="font-serif text-lg font-semibold">Alice’s Adventures in Wonderland</span><span class="mt-1 block text-sm text-stone-600 dark:text-stone-400">Lewis Carroll · Gutenberg</span>
+            </a>
+        </div>
+    </section>
 }
 
 @code {
     private List<StoredNovel> _novels = [];
+    private List<StoredNovel> _visibleNovels = [];
     private bool _loading = true;
+    private bool _compact;
     private string? _error;
+    private string _filter = "";
+    private string _sort = "recent";
+
+    protected override void OnInitialized()
+    {
+        Sync.Changed += OnSyncChanged;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
+        if (firstRender)
         {
-            return;
+            await LoadLibraryAsync();
         }
+    }
 
+    private async Task LoadLibraryAsync()
+    {
         try
         {
             await Store.InitializeAsync();
             _novels = (await Store.GetAllNovelsAsync())
-                .OrderByDescending(n => n.AddedUtc)
+                .Where(novel => string.IsNullOrWhiteSpace(novel.CloudOwnerId)
+                    || novel.CloudOwnerId.Equals(Auth.UserId, StringComparison.OrdinalIgnoreCase))
                 .ToList();
+            RefreshVisibleNovels();
+            _error = null;
         }
-        catch (JSException)
+        catch (JSException ex)
         {
-            _error = "The library could not be opened. Check browser storage settings and reload the app.";
+            _error = ex.Message.Contains("upgrade is blocked", StringComparison.OrdinalIgnoreCase)
+                ? "Another open app tab is using an older library database. Close or refresh the other tab, then try again."
+                : "The library could not be opened. Check browser storage settings and reload the app.";
         }
         finally
         {
@@ -70,6 +191,23 @@ else
             StateHasChanged();
         }
     }
+
+    private void RefreshVisibleNovels()
+    {
+        var matches = _novels.Where(novel =>
+            string.IsNullOrWhiteSpace(_filter)
+            || novel.Title.Contains(_filter, StringComparison.OrdinalIgnoreCase)
+            || (novel.Author?.Contains(_filter, StringComparison.OrdinalIgnoreCase) ?? false));
+        _visibleNovels = (_sort switch
+        {
+            "title" => matches.OrderBy(novel => novel.Title, StringComparer.CurrentCultureIgnoreCase),
+            "progress" => matches.OrderByDescending(novel => novel.Progress),
+            _ => matches.OrderByDescending(novel => novel.AddedUtc)
+        }).ToList();
+    }
+
+    private string ViewButtonClass(string value) =>
+        $"min-h-9 rounded-lg px-3 text-xs font-medium {(_compact == (value == "list") ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-zinc-950" : "hover:bg-stone-100 dark:hover:bg-zinc-800")}";
 
     private async Task DeleteNovelAsync(string id)
     {
@@ -79,7 +217,7 @@ else
             return;
         }
 
-        var confirmed = await JS.InvokeAsync<bool>("confirm", $"Delete “{novel.Title}” and its saved chapters from this device?");
+        var confirmed = await JS.InvokeAsync<bool>("confirm", $"Delete “{novel.Title}” and its saved chapters from this device and your cloud library?");
         if (!confirmed)
         {
             return;
@@ -87,17 +225,28 @@ else
 
         try
         {
-            await Store.DeleteNovelAsync(id);
+            await Sync.DeleteNovelAsync(novel);
             _novels.Remove(novel);
+            RefreshVisibleNovels();
             _error = null;
-        }
-        catch (JSException ex) when (ex.Message.Contains("quota", StringComparison.OrdinalIgnoreCase))
-        {
-            _error = "Browser storage is full. The novel could not be deleted; try again after reloading.";
+            Toast.Show("Book deleted from this device and queued for cloud sync if needed.");
         }
         catch (JSException)
         {
             _error = "The saved novel could not be deleted from browser storage.";
         }
+    }
+
+    private void OnSyncChanged()
+    {
+        if (Sync.Status is "synced")
+        {
+            _ = InvokeAsync(LoadLibraryAsync);
+        }
+    }
+
+    public void Dispose()
+    {
+        Sync.Changed -= OnSyncChanged;
     }
 }

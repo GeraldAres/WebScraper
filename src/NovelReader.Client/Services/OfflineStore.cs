@@ -3,7 +3,7 @@ using NovelReader.Client.Data;
 
 namespace NovelReader.Client.Services;
 
-public sealed class OfflineStore : IAsyncDisposable
+public sealed class OfflineStore : IOfflineStore, IAsyncDisposable
 {
     private readonly IJSRuntime _js;
     private IJSObjectReference? _module;
@@ -49,6 +49,25 @@ public sealed class OfflineStore : IAsyncDisposable
         await EnsureAsync();
         var novels = await _module!.InvokeAsync<StoredNovel[]>("getAllNovels");
         return novels ?? [];
+    }
+
+    public async Task EnqueueSyncActionAsync(PendingSyncAction action)
+    {
+        await EnsureAsync();
+        await _module!.InvokeVoidAsync("enqueueSyncAction", action);
+    }
+
+    public async Task<IReadOnlyList<PendingSyncAction>> GetPendingSyncActionsAsync()
+    {
+        await EnsureAsync();
+        var actions = await _module!.InvokeAsync<PendingSyncAction[]>("getPendingSyncActions");
+        return actions ?? [];
+    }
+
+    public async Task DeletePendingSyncActionAsync(string id)
+    {
+        await EnsureAsync();
+        await _module!.InvokeVoidAsync("deletePendingSyncAction", id);
     }
 
     public async Task PutChapterAsync(StoredChapter chapter)

@@ -21,7 +21,7 @@
 
   <Target Name="BuildTailwindCss" BeforeTargets="ResolveStaticWebAssetsInputs;BeforeBuild">
     <MakeDir Directories="$(MSBuildThisFileDirectory)wwwroot\css" />
-    <Exec Command="npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --minify" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+    <Exec Command="npm run css:build" WorkingDirectory="$(MSBuildThisFileDirectory)" />
   </Target>
 
   <Target Name="BundleOfflineDb" AfterTargets="NpmInstall" BeforeTargets="ResolveStaticWebAssetsInputs;BeforeBuild">

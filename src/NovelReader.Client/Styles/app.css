@@ -5,26 +5,118 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@font-face {
+  font-family: "Lora";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/lora-regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Lora";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/lora-semibold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/inter-regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/inter-medium.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter-semibold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/inter-bold.woff2") format("woff2");
+}
+
 @theme {
-  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
-  --font-serif: ui-serif, Georgia, "Times New Roman", serif;
-  --color-ink: #1c1917;
-  --color-paper: #fafaf9;
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  --font-serif: "Lora", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --color-ink: #28231f;
+  --color-paper: #f7f3eb;
   --color-accent: #0f766e;
+  --color-accent-soft: #dcebe5;
+  --color-paper-deep: #eee7dc;
+  --color-night: #151719;
+  --radius-card: 1.25rem;
+  --shadow-card: 0 12px 30px -20px rgb(46 37 25 / 0.35);
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
   }
 
   body {
-    @apply m-0 min-h-dvh bg-stone-50 font-sans text-stone-900 antialiased dark:bg-zinc-950 dark:text-stone-100;
+    @apply m-0 min-h-dvh bg-paper font-sans text-ink antialiased dark:bg-night dark:text-stone-100;
   }
 
   :focus-visible {
-    @apply outline-none ring-2 ring-teal-600 ring-offset-2 ring-offset-stone-50 dark:ring-teal-400 dark:ring-offset-zinc-950;
+    @apply outline-none ring-2 ring-teal-700 ring-offset-2 ring-offset-paper dark:ring-teal-300 dark:ring-offset-night;
   }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: page-enter 240ms ease-out both;
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #e7e1d7 25%, #f3efe8 50%, #e7e1d7 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.reader-prose {
+  box-shadow: var(--shadow-card);
+  overflow-wrap: anywhere;
+}
+
+.reader-prose h1,
+.reader-prose h2,
+.reader-prose h3 {
+  font-family: var(--font-serif);
 }
 
 #blazor-error-ui {
@@ -47,5 +139,9 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  html {
+    scroll-behavior: auto;
   }
 }

@@ -1,6 +1,6 @@
-# Web Novel Offline Reader
+# Leaflight Reader
 
-A .NET 10 Blazor Web App (Interactive WebAssembly) for saving novels and articles in browser storage and reading saved chapters offline. Remote sources include Gutenberg, Wikisource, and Wikipedia; EPUB, TXT, CBZ, and ZIP-of-images files can be imported locally.
+A .NET 10 Blazor Web App (Interactive WebAssembly) for collecting public-domain novels and articles, saving chapters to IndexedDB for offline reading, and syncing signed-in text libraries through Supabase. Remote sources include Gutenberg, Wikisource, and Wikipedia; EPUB, TXT, CBZ, and ZIP-of-images files can be imported locally.
 
 ## Requirements
 
@@ -15,7 +15,16 @@ From the solution directory:
 dotnet run --project .\src\NovelReader.Server\NovelReader.Server.csproj --launch-profile http
 ```
 
-Open http://localhost:5055. The client MSBuild targets install npm dependencies when needed and build Tailwind CSS plus the IndexedDB and local-import JavaScript bundles.
+Open http://localhost:5055. The client MSBuild targets install npm dependencies when needed and build Tailwind CSS, self-hosted fonts, and the IndexedDB/local-import JavaScript bundles. Without Supabase configuration the app remains fully usable as a guest.
+
+To enable cloud accounts for local development, set secrets on the Server project:
+
+```powershell
+dotnet user-secrets set "Supabase:Url" "https://your-project.supabase.co" --project .\src\NovelReader.Server\NovelReader.Server.csproj
+dotnet user-secrets set "Supabase:AnonKey" "your-public-anon-key" --project .\src\NovelReader.Server\NovelReader.Server.csproj
+```
+
+Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL editor before signing up. Deployment configuration is in [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md).
 
 ## Features
 
@@ -26,6 +35,8 @@ Open http://localhost:5055. The client MSBuild targets install npm dependencies 
 - Read image chapters in single-page or vertical-scroll mode. Page Blobs are stored in IndexedDB.
 - Use the two 30-chapter demo novels in Development at `https://demo.local/novels/lantern` and `https://demo.local/novels/orchard`; the demo source is not registered in production.
 - Store novels, chapters, and download jobs in IndexedDB. Read saved chapters, navigate previous/next, and see per-novel reading progress.
+- Continue as a guest or use Supabase email/password auth to sync text novels, chapters, bookmarks, and reading progress across browsers. IndexedDB remains the offline cache.
+- Use a warm paper-and-ink theme, generated covers, library filtering/sorting, and reader typography/theme controls.
 - Use the responsive PWA shell and browser's storage status. Offline access requires a prior online visit and stored chapters.
 
 See the [user guide](./docs/USER_GUIDE.md) for workflows and limitations, [deployment guide](./docs/DEPLOYMENT.md) for builds and hosting, and [manual QA checklist](./docs/MANUAL_QA.md) for browser-only checks.
@@ -38,6 +49,10 @@ See the [user guide](./docs/USER_GUIDE.md) for workflows and limitations, [deplo
 Default allowed remote hosts include `gutenberg.org`, `www.gutenberg.org`, `en.wikisource.org`, `www.wikisource.org`, `en.wikipedia.org`, and `www.wikipedia.org`. Wikisource and Wikipedia use `/wiki/<Title>` HTML pages, not MediaWiki API routes. Robots handling is fail-closed for unreachable, timeout, 5xx, redirect, and indeterminate responses; 404/410 means no rules. Requests to private, loopback, and unsafe unresolved addresses are rejected.
 
 The optional `GenericArticleSource` has no site entries by default. Enabling a site requires adding its exact host to the allowlist and recording the site owner's written permission for automated personal use in `permissionNote`; see [DEPLOYMENT.md](./docs/DEPLOYMENT.md).
+
+## Supabase security
+
+The browser uses Supabase Auth and PostgREST directly over HTTPS. The Supabase URL and anon key are public configuration returned by `/api/config` from `Supabase__Url` and `Supabase__AnonKey`; keep production values in host environment variables and local development values in .NET user-secrets. The anon key is public by design: row-level security in [`supabase/schema.sql`](./supabase/schema.sql) is the data boundary. Every table has RLS policies scoped to `auth.uid()`. Never add, store, or expose a `service_role` key in this app. Image archive page Blobs remain local because the cloud schema stores text chapter content.
 
 ## Tests and CSS
 
@@ -74,5 +89,6 @@ Open http://localhost:8080. Public deployments must use HTTPS for service-worker
 - **JSZip** — read local EPUB and image archives in the browser; no additional package was needed for image support.
 - **idb** — IndexedDB wrapper, bundled locally with esbuild.
 - **Tailwind CSS / `@tailwindcss/cli`** — local CSS build, no CDN.
+- **`@fontsource/lora` and `@fontsource/inter`** — SIL Open Font licensed typography copied into `wwwroot/fonts` at build time; no font CDN request.
 - **bUnit** — Blazor component tests.
 - **LinkeDOM** and **fake-indexeddb** — DOM and IndexedDB test environments for local import tests.

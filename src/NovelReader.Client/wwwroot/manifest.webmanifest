@@ -1,7 +1,7 @@
 {
-  "name": "Web Novel Offline Reader",
-  "short_name": "NovelReader",
-  "description": "Download public-domain web novels and read them offline.",
+  "name": "Leaflight Reader",
+  "short_name": "Leaflight",
+  "description": "Keep the next chapter close. Save public-domain stories for offline reading.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

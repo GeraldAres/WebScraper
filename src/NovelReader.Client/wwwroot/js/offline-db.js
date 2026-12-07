@@ -230,7 +230,8 @@ replaceTraps((oldTraps) => ({
 
 // Scripts/offline-db.js
 var DB_NAME = "novel-reader";
-var VERSION = 2;
+var VERSION = 3;
+var DB_OPEN_TIMEOUT_MS = 1e4;
 var dbPromise;
 function db() {
   dbPromise ??= openDB(DB_NAME, VERSION, {
@@ -247,12 +248,33 @@ function db() {
       if (!database.objectStoreNames.contains("imagePages")) {
         database.createObjectStore("imagePages", { keyPath: ["novelId", "chapterId", "pageIndex"] });
       }
+      if (!database.objectStoreNames.contains("syncQueue")) {
+        database.createObjectStore("syncQueue", { keyPath: "id" });
+      }
+    },
+    blocked() {
+      console.warn("IndexedDB upgrade is blocked by another open app tab.");
     }
   });
   return dbPromise;
 }
+async function waitForDb() {
+  let timeoutId;
+  try {
+    return await Promise.race([
+      db(),
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new Error("IndexedDB upgrade is blocked by another open app tab. Close or refresh older tabs, then try again."));
+        }, DB_OPEN_TIMEOUT_MS);
+      })
+    ]);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 async function init() {
-  await db();
+  await waitForDb();
   await markRunningJobsInterrupted();
   if (navigator.storage && navigator.storage.persist) {
     try {
@@ -295,6 +317,15 @@ async function getNovel(id) {
 }
 async function getAllNovels() {
   return (await db()).getAll("novels");
+}
+async function enqueueSyncAction(action) {
+  await (await db()).put("syncQueue", action);
+}
+async function getPendingSyncActions() {
+  return (await db()).getAll("syncQueue");
+}
+async function deletePendingSyncAction(id) {
+  await (await db()).delete("syncQueue", id);
 }
 async function putChapter(chapter) {
   await (await db()).put("chapters", chapter);
@@ -371,6 +402,8 @@ async function getStorageInfo() {
 }
 export {
   deleteNovel,
+  deletePendingSyncAction,
+  enqueueSyncAction,
   getAllJobs,
   getAllNovels,
   getChapter,
@@ -380,6 +413,7 @@ export {
   getJob,
   getJobsForNovel,
   getNovel,
+  getPendingSyncActions,
   getStorageInfo,
   init,
   putChapter,

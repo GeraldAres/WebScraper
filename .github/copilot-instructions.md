@@ -7,8 +7,13 @@
 - Use Tailwind CSS through the npm CLI, bundled locally in `wwwroot/css`; do not use CDN or CSS-in-JS.
 - Use IndexedDB through the thin `offline-db.js` interop module and the locally bundled `idb` package.
 - Use PWA manifest and service worker shell caching.
+- Keep IndexedDB as the offline source of truth for guests and signed-in users; signed-in text libraries sync directly to Supabase Auth/PostgREST from the Blazor WASM client.
+- Read only public Supabase URL/anon-key configuration from `/api/config`; use environment variables in production and .NET user-secrets locally. RLS is mandatory on every table; never use/store `service_role`.
+- Keep Supabase schema/policies in `supabase/schema.sql`. The server remains the only place that performs remote scraping.
+- Self-host Lora and Inter assets under `wwwroot/fonts`; do not load fonts, scripts, or styles from a CDN.
 - Use xUnit and bUnit for tests.
 - Deploy through the Dockerfile and deployment documentation.
+- Trust forwarded headers only from explicitly configured proxy IPs or CIDRs; retain ASP.NET Core's loopback defaults and never clear the trusted-proxy checks to accept arbitrary client-supplied forwarding headers.
 
 ## Structure
 
@@ -23,6 +28,8 @@
 - Resolve supported novel/article URLs and show metadata, cover, and chapters.
 - Download one chapter, an indexed range, or all chapters.
 - Store novels, individual chapters, and jobs in separate IndexedDB stores.
+- Merge authenticated cloud libraries into IndexedDB and queue offline deletions; use `updated_at` timestamps for progress conflicts.
+- Keep image-import page Blobs device-local; the Supabase chapter schema stores text only.
 - Request persistent browser storage.
 - Read downloaded chapters offline with previous/next navigation and chapter list.
 - Download with progress, three-attempt exponential-backoff retry, skip-on-failure, skipped summary, and retry-skipped.
@@ -40,7 +47,7 @@
 - `GenericArticleSource` is disabled when `GenericArticleSource:Sites` is empty. Never preconfigure a real host; enabling a site requires written owner permission documented in `permissionNote` and the exact host in `Scraping:AllowedHosts`.
 - Local EPUB/TXT/CBZ/ZIP import is browser-only and is not an `INovelSource`.
 - Allow only configured hostnames and reject private, loopback, and unresolved unsafe addresses. Keep URL safety, robots checks, per-host rate limiting, and sanitization enabled for every remote source.
-- Never implement login, paywall, protection bypass, or paid/locked content behavior.
+- Never implement paywall, protection bypass, or paid/locked content behavior.
 
 ## API
 
@@ -63,7 +70,7 @@
 
 ## Not in Scope
 
-Do not implement export, search/tags, update checks, resume downloads, multi-novel queues, text cleanup beyond sanitization, accounts, cross-device sync, remote image scraping, or additional unconfigured sources.
+Do not implement export, tags, update checks, resume downloads, multi-novel queues, text cleanup beyond sanitization, remote image scraping, or additional unconfigured sources.
 
 ## Quality Rules
 
@@ -75,3 +82,4 @@ Do not implement export, search/tags, update checks, resume downloads, multi-nov
 - Never add TODO placeholders to finished work.
 - Never hardcode secrets.
 - Update `docs/PROGRESS.md` at the end of every numbered implementation step.
+- Keep `docs/DEPLOYMENT.md` and `docs/RUBRIC_CHECKLIST.md` aligned with implemented configuration; distinguish automated results from live-host and browser checks that still need manual verification.

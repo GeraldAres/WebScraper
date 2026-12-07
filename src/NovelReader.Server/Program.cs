@@ -8,6 +8,7 @@ using NovelReader.Server.Scraping.Gutenberg;
 using NovelReader.Server.Scraping.Wikisource;
 using NovelReader.Server.Security;
 using NovelReader.Shared.Contracts;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,6 +19,30 @@ builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
 builder.Services.Configure<ScrapingOptions>(builder.Configuration.GetSection(ScrapingOptions.SectionName));
 builder.Services.Configure<GenericArticleSourceOptions>(builder.Configuration.GetSection(GenericArticleSourceOptions.SectionName));
 builder.Services.AddProblemDetails();
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    foreach (var address in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
+    {
+        if (!System.Net.IPAddress.TryParse(address, out var proxy))
+        {
+            throw new InvalidOperationException($"ForwardedHeaders:KnownProxies contains an invalid IP address: {address}");
+        }
+
+        options.KnownProxies.Add(proxy);
+    }
+
+    foreach (var network in builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [])
+    {
+        if (!System.Net.IPNetwork.TryParse(network, out var proxyNetwork))
+        {
+            throw new InvalidOperationException($"ForwardedHeaders:KnownNetworks contains an invalid IP network: {network}");
+        }
+
+        options.KnownIPNetworks.Add(proxyNetwork);
+    }
+});
 builder.Services.AddRazorComponents()
     .AddInteractiveWebAssemblyComponents();
 builder.Services.AddScoped<ThemeService>();
@@ -57,6 +82,7 @@ builder.Services.AddHttpClient("scraping", (sp, client) =>
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 if (app.Environment.IsDevelopment())
 {
     app.UseWebAssemblyDebugging();
@@ -72,6 +98,19 @@ app.UseHttpsRedirection();
 app.UseAntiforgery();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/api/config", (IConfiguration configuration) =>
+{
+    var url = configuration["Supabase:Url"];
+    var anonKey = configuration["Supabase:AnonKey"];
+    var validUrl = Uri.TryCreate(url, UriKind.Absolute, out var parsed)
+        && parsed.Scheme == Uri.UriSchemeHttps;
+    return Results.Ok(new
+    {
+        url = validUrl ? url : null,
+        anonKey = validUrl ? anonKey : null,
+        configured = validUrl && !string.IsNullOrWhiteSpace(anonKey)
+    });
+});
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveWebAssemblyRenderMode()

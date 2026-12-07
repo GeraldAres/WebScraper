@@ -1,0 +1,52 @@
+@page "/novel/{NovelKey}"
+@using NovelReader.Client.Data
+@using NovelReader.Client.Services
+@using Microsoft.JSInterop
+@inject IOfflineStore Store
+@inject NavigationManager Navigation
+
+<PageTitle>Opening novel · @AppInfo.ShortName</PageTitle>
+
+@if (_error is null)
+{
+    <p class="text-sm text-stone-600 dark:text-stone-400" role="status">Opening your saved novel…</p>
+}
+else
+{
+    <PageHeader Title="Novel unavailable" Subtitle="@_error" />
+    <a href="/library" class="mt-4 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-stone-100 dark:hover:bg-zinc-800">Return to Library</a>
+}
+
+@code {
+    [Parameter]
+    public string NovelKey { get; set; } = "";
+
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        try
+        {
+            await Store.InitializeAsync();
+            var novels = await Store.GetAllNovelsAsync();
+            var novel = novels.FirstOrDefault(item =>
+                string.Equals(item.Id, NovelKey, StringComparison.Ordinal)
+                || string.Equals(item.SourceId, NovelKey, StringComparison.Ordinal)
+                || string.Equals(item.CloudId, NovelKey, StringComparison.Ordinal));
+            if (novel is null)
+            {
+                _error = "This novel is not saved in this browser. Open it from your library or add it again.";
+                return;
+            }
+
+            var source = Uri.EscapeDataString(novel.SourceName);
+            var id = Uri.EscapeDataString(novel.SourceId);
+            Navigation.NavigateTo($"/novel/{source}/{id}", replace: true);
+        }
+        catch (JSException)
+        {
+            _error = "Your browser library could not be opened. Check that site storage is available, then try again.";
+        }
+    }
+}

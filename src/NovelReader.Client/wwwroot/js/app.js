@@ -16,6 +16,21 @@ window.novelReader = {
             document.documentElement.classList.toggle('dark', dark);
         }
     },
+    account: {
+        getSession: function () {
+            try {
+                return localStorage.getItem('novel-reader-supabase-session');
+            } catch {
+                return null;
+            }
+        },
+        setSession: function (session) {
+            localStorage.setItem('novel-reader-supabase-session', session);
+        },
+        clearSession: function () {
+            localStorage.removeItem('novel-reader-supabase-session');
+        }
+    },
     network: {
         _handler: null,
         isOnline: function () {
@@ -44,6 +59,8 @@ window.novelReader = {
         _bindings: new Map(),
         _nextTouchBinding: 1,
         _touchBindings: new Map(),
+        _nextScrollBinding: 1,
+        _scrollBindings: new Map(),
         bindKeys: function (dotnetRef) {
             var id = this._nextBinding++;
             var handler = function (event) {
@@ -123,6 +140,63 @@ window.novelReader = {
             if (pages[index]) {
                 pages[index].scrollIntoView({ block: 'start' });
             }
+        },
+        getSavedScrollPosition: function (key) {
+            var storageKey = 'novel-reader-scroll:' + key;
+            try {
+                var stored = localStorage.getItem(storageKey);
+                if (!stored) {
+                    return null;
+                }
+                var value = JSON.parse(stored);
+                if (typeof value === 'number') {
+                    return { position: value, updatedUtc: new Date(0).toISOString() };
+                }
+                if (value && Number.isFinite(value.position) && typeof value.updatedUtc === 'string') {
+                    return value;
+                }
+            } catch (error) {
+                console.warn('Reading position could not be restored.', error);
+            }
+            return null;
+        },
+        bindScrollProgress: function (key, fallbackPosition) {
+            var id = this._nextScrollBinding++;
+            var storageKey = 'novel-reader-scroll:' + key;
+            var saved = this.getSavedScrollPosition(key);
+            var initialPosition = saved ? saved.position : fallbackPosition;
+            if (Number.isFinite(initialPosition) && initialPosition > 0) {
+                window.scrollTo(0, initialPosition);
+            }
+            var lastWrite = 0;
+            var handler = function () {
+                var now = Date.now();
+                var maximum = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+                document.documentElement.style.setProperty('--reading-progress', (window.scrollY / maximum * 100) + '%');
+                if (now - lastWrite < 500) {
+                    return;
+                }
+                lastWrite = now;
+                try {
+                    localStorage.setItem(storageKey, JSON.stringify({
+                        position: Math.round(window.scrollY),
+                        updatedUtc: new Date().toISOString()
+                    }));
+                } catch (error) {
+                    console.warn('Reading position could not be saved.', error);
+                }
+            };
+            window.addEventListener('scroll', handler, { passive: true });
+            handler();
+            this._scrollBindings.set(id, handler);
+            return id;
+        },
+        unbindScrollProgress: function (id) {
+            var handler = this._scrollBindings.get(id);
+            if (handler) {
+                window.removeEventListener('scroll', handler);
+                this._scrollBindings.delete(id);
+            }
         }
     }
 };
@@ -161,7 +235,8 @@ if ('serviceWorker' in navigator) {
                     }
                 }
             })
-            .catch(function () {
+            .catch(function (error) {
+                console.warn('Offline support could not be initialized.', error);
             });
     });
 }

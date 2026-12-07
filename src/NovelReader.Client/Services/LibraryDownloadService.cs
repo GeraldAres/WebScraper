@@ -4,7 +4,7 @@ using NovelReader.Shared.Contracts;
 
 namespace NovelReader.Client.Services;
 
-public sealed class LibraryDownloadService
+public sealed class LibraryDownloadService : IDownloadService
 {
     private readonly OfflineStore _store;
     private readonly ChapterDownloadClient _client;
@@ -32,6 +32,10 @@ public sealed class LibraryDownloadService
             stored.AddedUtc = existing.AddedUtc;
             stored.DownloadedCount = existing.DownloadedCount;
             stored.LastReadIndex = existing.LastReadIndex;
+            stored.CloudId = existing.CloudId;
+            stored.CloudOwnerId = existing.CloudOwnerId;
+            stored.UpdatedUtc = existing.UpdatedUtc;
+            stored.ProgressUpdatedUtc = existing.ProgressUpdatedUtc;
         }
 
         await _store.PutNovelAsync(stored);
@@ -65,6 +69,7 @@ public sealed class LibraryDownloadService
 
         var savedChapters = await _store.GetChaptersForNovelAsync(novelId);
         stored.DownloadedCount = savedChapters.Count;
+        stored.UpdatedUtc = DateTimeOffset.UtcNow;
         await _store.PutNovelAsync(stored);
 
         job.Status = "completed";

@@ -2926,7 +2926,7 @@ replaceTraps((oldTraps) => ({
 
 // Scripts/offline-db.js
 var DB_NAME = "novel-reader";
-var VERSION = 2;
+var VERSION = 3;
 var dbPromise;
 function db() {
   dbPromise ??= openDB(DB_NAME, VERSION, {
@@ -2943,6 +2943,12 @@ function db() {
       if (!database.objectStoreNames.contains("imagePages")) {
         database.createObjectStore("imagePages", { keyPath: ["novelId", "chapterId", "pageIndex"] });
       }
+      if (!database.objectStoreNames.contains("syncQueue")) {
+        database.createObjectStore("syncQueue", { keyPath: "id" });
+      }
+    },
+    blocked() {
+      console.warn("IndexedDB upgrade is blocked by another open app tab.");
     }
   });
   return dbPromise;

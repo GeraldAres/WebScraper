@@ -1,7 +1,8 @@
 import { openDB } from 'idb';
 
 const DB_NAME = 'novel-reader';
-const VERSION = 2;
+const VERSION = 3;
+const DB_OPEN_TIMEOUT_MS = 10000;
 
 let dbPromise;
 
@@ -20,13 +21,35 @@ function db() {
             if (!database.objectStoreNames.contains('imagePages')) {
                 database.createObjectStore('imagePages', { keyPath: ['novelId', 'chapterId', 'pageIndex'] });
             }
+            if (!database.objectStoreNames.contains('syncQueue')) {
+                database.createObjectStore('syncQueue', { keyPath: 'id' });
+            }
+        },
+        blocked() {
+            console.warn('IndexedDB upgrade is blocked by another open app tab.');
         }
     });
     return dbPromise;
 }
 
+async function waitForDb() {
+    let timeoutId;
+    try {
+        return await Promise.race([
+            db(),
+            new Promise((_, reject) => {
+                timeoutId = setTimeout(() => {
+                    reject(new Error('IndexedDB upgrade is blocked by another open app tab. Close or refresh older tabs, then try again.'));
+                }, DB_OPEN_TIMEOUT_MS);
+            })
+        ]);
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
 export async function init() {
-    await db();
+    await waitForDb();
     await markRunningJobsInterrupted();
     if (navigator.storage && navigator.storage.persist) {
         try {
@@ -74,6 +97,18 @@ export async function getNovel(id) {
 
 export async function getAllNovels() {
     return (await db()).getAll('novels');
+}
+
+export async function enqueueSyncAction(action) {
+    await (await db()).put('syncQueue', action);
+}
+
+export async function getPendingSyncActions() {
+    return (await db()).getAll('syncQueue');
+}
+
+export async function deletePendingSyncAction(id) {
+    await (await db()).delete('syncQueue', id);
 }
 
 export async function putChapter(chapter) {

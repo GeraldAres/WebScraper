@@ -6,9 +6,11 @@
 @inject HttpClient Http
 @inject NavigationManager Nav
 @inject ResolvedNovelCache Cache
-@inject OfflineStore Store
+@inject IOfflineStore Store
 @inject NetworkStatusService Network
 @inject IJSRuntime JS
+@inject ISyncService Sync
+@inject IToastService Toast
 
 <PageTitle>Add Novel · @AppInfo.ShortName</PageTitle>
 <PageHeader Title="Add Novel" Subtitle="Add a public-domain novel from Gutenberg or Wikisource." />
@@ -65,6 +67,9 @@
 </section>
 
 @code {
+    [SupplyParameterFromQuery(Name = "url")]
+    public string? SuggestedUrl { get; set; }
+
     private const long MaximumImportBytes = 20 * 1024 * 1024;
     private const long MaximumImageImportBytes = 50 * 1024 * 1024;
     private string _url = "";
@@ -77,6 +82,14 @@
     private ElementReference _dropZone;
     private IJSObjectReference? _importModule;
     private DotNetObjectReference<AddNovel>? _self;
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(SuggestedUrl))
+        {
+            _url = SuggestedUrl;
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -131,6 +144,7 @@
             }
 
             Cache.Set(resolved);
+            await Sync.SyncAsync();
             Nav.NavigateTo($"/novels/{resolved.Metadata.SourceName}/{Uri.EscapeDataString(resolved.Metadata.SourceId)}");
         }
         catch (HttpRequestException)
@@ -210,6 +224,8 @@
             {
                 await Store.PutImportedNovelAsync(novel, chapters);
             }
+            await Sync.SyncAsync();
+            Toast.Show("Your book is saved on this device.");
             Nav.NavigateTo($"/novels/local/{sourceId}");
         }
         catch (JSException ex) when (ex.Message.Contains("quota", StringComparison.OrdinalIgnoreCase))

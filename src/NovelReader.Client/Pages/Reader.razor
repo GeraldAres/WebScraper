@@ -2,10 +2,15 @@
 @page "/reader/{SourceName}/{NovelId}/{ChapterId?}"
 @implements IAsyncDisposable
 @using NovelReader.Client.Data
-@inject OfflineStore Store
+@using NovelReader.Client.Models
+@inject IOfflineStore Store
 @inject NavigationManager Nav
 @inject NetworkStatusService Network
 @inject IJSRuntime JS
+@inject AuthService Auth
+@inject ICloudLibraryService Cloud
+@inject ISyncService Sync
+@inject IToastService Toast
 
 <PageTitle>@(_chapter?.Title ?? "Reader") · @AppInfo.ShortName</PageTitle>
 
@@ -29,6 +34,9 @@
 else
 {
     <div class="relative">
+        <div class="fixed inset-x-0 top-14 z-20 h-0.5 bg-teal-900/10 lg:top-0 dark:bg-white/10" aria-hidden="true">
+            <div class="h-full bg-teal-700 transition-[width] dark:bg-teal-300" style="width:var(--reading-progress,0%)"></div>
+        </div>
         @if (_progressError is not null)
         {
             <p class="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100" role="status">@_progressError</p>
@@ -40,29 +48,63 @@ else
                     @onclick="() => _drawerOpen = true">
                 Chapters
             </button>
-            <a href="@($"/novels/{SourceName}/{NovelId}")" class="hidden min-h-11 items-center rounded-lg px-3 text-sm hover:bg-stone-100 lg:inline-flex dark:hover:bg-zinc-800">Novel</a>
+            <nav class="hidden min-w-0 flex-1 items-center gap-2 text-sm lg:flex" aria-label="Breadcrumb">
+                <a href="/" class="shrink-0 rounded-lg px-2 py-2 hover:bg-stone-100 dark:hover:bg-zinc-800">Library</a>
+                <span aria-hidden="true">/</span>
+                <a href="@($"/novels/{SourceName}/{NovelId}")" class="min-w-0 truncate rounded-lg px-2 py-2 hover:bg-stone-100 dark:hover:bg-zinc-800">@(_novel?.Title ?? "Novel")</a>
+            </nav>
             <span class="hidden min-w-0 flex-1 truncate text-sm lg:inline">@_chapter?.Title</span>
-            <div class="ml-auto flex items-center gap-2">
-                <OfflineBadge IsOnline="Network.IsOnline" />
+            <div class="ml-auto flex min-w-0 shrink-0 items-center gap-1 sm:gap-2">
+                <span class="sr-only sm:not-sr-only"><OfflineBadge IsOnline="Network.IsOnline" /></span>
+                <details class="relative">
+                    <summary aria-label="Reading settings" class="inline-flex min-h-11 cursor-pointer list-none items-center rounded-lg border border-stone-300 px-2 text-sm hover:bg-stone-100 sm:px-3 dark:border-zinc-700 dark:hover:bg-zinc-800">
+                        <span class="sm:hidden" aria-hidden="true">Aa</span>
+                        <span class="hidden sm:inline">Reading settings</span>
+                    </summary>
+                    <div class="absolute right-0 top-12 z-30 w-72 space-y-4 rounded-xl border border-stone-200 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+                        <div>
+                            <label for="reading-theme" class="block text-xs font-medium">Page theme</label>
+                            <select id="reading-theme" @bind="_readingTheme" class="mt-1 min-h-10 w-full rounded-lg border border-stone-300 bg-white px-2 text-sm dark:border-zinc-700 dark:bg-zinc-950">
+                                <option value="light">Light</option>
+                                <option value="sepia">Sepia</option>
+                                <option value="dark">Dark</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="reading-size" class="flex justify-between text-xs font-medium"><span>Text size</span><span>@_fontSize px</span></label>
+                            <input id="reading-size" type="range" min="16" max="26" step="1" @bind="_fontSize" @bind:event="oninput" class="mt-2 w-full" />
+                        </div>
+                        <div>
+                            <label for="reading-line-height" class="flex justify-between text-xs font-medium"><span>Line spacing</span><span>@_lineHeight.ToString("0.0")</span></label>
+                            <input id="reading-line-height" type="range" min="1.4" max="2.2" step="0.1" @bind="_lineHeight" @bind:event="oninput" class="mt-2 w-full" />
+                        </div>
+                        <div>
+                            <label for="reading-width" class="flex justify-between text-xs font-medium"><span>Reading width</span><span>@_readingWidth ch</span></label>
+                            <input id="reading-width" type="range" min="48" max="84" step="2" @bind="_readingWidth" @bind:event="oninput" class="mt-2 w-full" />
+                        </div>
+                    </div>
+                </details>
                 <button type="button"
-                        class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm hover:bg-stone-100 disabled:opacity-50 dark:hover:bg-zinc-800"
+                        class="inline-flex min-h-11 items-center rounded-lg px-2 text-sm hover:bg-stone-100 disabled:opacity-50 sm:px-3 dark:hover:bg-zinc-800"
                         disabled="@(_previous is null)"
                         aria-label="Read previous chapter"
                         @onclick="GoPrevious">
-                    Previous
+                        <span class="sm:hidden">Prev</span>
+                        <span class="hidden sm:inline">Previous</span>
                 </button>
                 <button type="button"
-                        class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm hover:bg-stone-100 disabled:opacity-50 dark:hover:bg-zinc-800"
+                            class="inline-flex min-h-11 items-center rounded-lg px-2 text-sm hover:bg-stone-100 disabled:opacity-50 sm:px-3 dark:hover:bg-zinc-800"
                         disabled="@(_next is null)"
                         aria-label="Read next chapter"
                         @onclick="GoNext">
-                    Next
+                        <span class="sm:hidden">Next</span>
+                        <span class="hidden sm:inline">Next</span>
                 </button>
             </div>
         </div>
 
         <div class="flex flex-row-reverse gap-8">
-            <article class="reader-prose mx-auto min-w-0 max-w-prose font-serif text-lg leading-8 text-stone-800 dark:text-stone-200">
+            <article class="@ReaderClass" style="@ReaderStyle">
                 <h1 class="mb-4 font-sans text-2xl font-semibold text-stone-900 dark:text-stone-50">@(_chapter?.Title ?? "Chapter")</h1>
                 <SourceAttribution ArticleTitle="@_novel?.AttributionTitle"
                                    SourceUrl="@_novel?.AttributionUrl"
@@ -110,6 +152,61 @@ else
                 else
                 {
                     @((MarkupString)(_chapter?.Html ?? "<p></p>"))
+                }
+                @if (Auth.IsSignedIn && _novel?.CloudId is not null && _chapter is not null)
+                {
+                    <section class="not-prose mt-12 rounded-2xl border border-stone-200 bg-white p-5 font-sans dark:border-zinc-800 dark:bg-zinc-900" aria-labelledby="bookmarks-heading">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 id="bookmarks-heading" class="font-serif text-xl font-semibold">Your bookmarks</h2>
+                                <p class="mt-1 text-sm text-stone-600 dark:text-stone-400">Notes sync with your cloud library.</p>
+                            </div>
+                        </div>
+                        <form class="mt-4 space-y-3" @onsubmit="AddBookmarkAsync" @onsubmit:preventDefault>
+                            <label for="bookmark-note" class="block text-sm font-medium">Add a note for this chapter</label>
+                            <textarea id="bookmark-note" @bind="_newBookmarkNote" rows="2" maxlength="1000"
+                                      class="w-full rounded-xl border border-stone-300 bg-white p-3 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+                                      placeholder="A thought to come back to…"></textarea>
+                            <button type="submit" class="min-h-11 rounded-lg bg-teal-800 px-4 text-sm font-medium text-white hover:bg-teal-900 disabled:opacity-60 dark:bg-teal-400 dark:text-zinc-950" disabled="@_bookmarkBusy">
+                                @(_bookmarkBusy ? "Saving…" : "Save bookmark")
+                            </button>
+                        </form>
+                        @if (_bookmarkError is not null)
+                        {
+                            <p class="mt-3 text-sm text-red-700 dark:text-red-400" role="alert">@_bookmarkError</p>
+                        }
+                        @if (_bookmarks.Count == 0)
+                        {
+                            <p class="mt-4 text-sm text-stone-600 dark:text-stone-400">No bookmarks yet. Save a note whenever a passage stays with you.</p>
+                        }
+                        else
+                        {
+                            <ul class="mt-4 space-y-3">
+                                @foreach (var bookmark in _bookmarks)
+                                {
+                                    <li class="rounded-xl bg-stone-50 p-3 dark:bg-zinc-800">
+                                        <p class="text-xs font-medium text-stone-500 dark:text-stone-400">Chapter @(bookmark.ChapterIndex + 1)</p>
+                                        @if (_editingBookmarkId == bookmark.Id)
+                                        {
+                                            <textarea @bind="_editingBookmarkNote" rows="2" maxlength="1000" class="mt-2 w-full rounded-lg border border-stone-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-950" aria-label="Edit bookmark note"></textarea>
+                                            <div class="mt-2 flex gap-2">
+                                                <button type="button" class="min-h-10 rounded-lg bg-teal-800 px-3 text-xs font-medium text-white dark:bg-teal-400 dark:text-zinc-950" @onclick="() => UpdateBookmarkAsync(bookmark.Id)">Save note</button>
+                                                <button type="button" class="min-h-10 rounded-lg px-3 text-xs font-medium hover:bg-stone-200 dark:hover:bg-zinc-700" @onclick="CancelBookmarkEdit">Cancel</button>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <p class="mt-2 whitespace-pre-wrap text-sm">@bookmark.Note</p>
+                                            <div class="mt-2 flex gap-2">
+                                                <button type="button" class="min-h-10 rounded-lg px-3 text-xs font-medium hover:bg-stone-200 dark:hover:bg-zinc-700" @onclick="() => BeginBookmarkEdit(bookmark)">Edit note</button>
+                                                <button type="button" class="min-h-10 rounded-lg px-3 text-xs font-medium text-red-800 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950" @onclick="() => DeleteBookmarkAsync(bookmark)">Delete</button>
+                                            </div>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </section>
                 }
             </article>
             <aside class="hidden w-72 shrink-0 lg:block">
@@ -160,7 +257,13 @@ else
     private DotNetObjectReference<Reader>? _self;
     private int? _keyboardBindingId;
     private int? _imageTouchBindingId;
+    private int? _scrollBindingId;
+    private string? _scrollKey;
     private int _imagePageIndex;
+    private int _fontSize = 19;
+    private int _readingWidth = 70;
+    private double _lineHeight = 1.8;
+    private string _readingTheme = "light";
     private IReadOnlyList<string> _imagePageUrls = [];
     private StoredChapter? _chapter;
     private StoredChapter? _previous;
@@ -168,6 +271,24 @@ else
     private StoredNovel? _novel;
     private List<ChapterList.ChapterListItem> _chapters = [];
     private HashSet<string> _downloaded = [];
+    private List<CloudBookmark> _bookmarks = [];
+    private string _newBookmarkNote = "";
+    private string? _editingBookmarkId;
+    private string _editingBookmarkNote = "";
+    private string? _bookmarkError;
+    private bool _bookmarkBusy;
+    private string ReaderClass => _readingTheme switch
+    {
+        "sepia" => "reader-prose mx-auto min-w-0 rounded-2xl bg-[#f3ead8] p-5 font-serif text-[#3d3021] sm:p-8 dark:bg-[#30281f] dark:text-[#eee2ca]",
+        "dark" => "reader-prose mx-auto min-w-0 rounded-2xl bg-zinc-900 p-5 font-serif text-stone-100 sm:p-8",
+        _ => "reader-prose mx-auto min-w-0 rounded-2xl bg-white p-5 font-serif text-stone-800 sm:p-8 dark:bg-zinc-900 dark:text-stone-200"
+    };
+    private string ReaderStyle => $"font-size:{_fontSize}px;line-height:{_lineHeight};max-width:{_readingWidth}ch;";
+
+    protected override void OnInitialized()
+    {
+        Network.Changed += OnNetworkChanged;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -183,6 +304,7 @@ else
         _missing = false;
         _storageError = null;
         _progressError = null;
+        _bookmarkError = null;
         _chapter = null;
         _previous = null;
         _next = null;
@@ -237,15 +359,19 @@ else
                 if (_novel is not null && _novel.LastReadIndex != _chapter.Index)
                 {
                     _novel.LastReadIndex = _chapter.Index;
+                    _novel.ProgressScrollPosition = 0;
+                    _novel.ProgressUpdatedUtc = DateTimeOffset.UtcNow;
                     try
                     {
                         await Store.PutNovelAsync(_novel);
+                        await Sync.SyncAsync();
                     }
                     catch (JSException)
                     {
                         _progressError = "Reading progress could not be saved, but this chapter is still available.";
                     }
                 }
+                await LoadBookmarksAsync();
             }
         }
         catch (JSException ex)
@@ -291,6 +417,21 @@ else
         if (_imagePageUrls.Count > 0 && _imageTouchBindingId is null && _self is not null)
         {
             _imageTouchBindingId = await JS.InvokeAsync<int>("novelReader.reader.bindImageTouch", _imageReader, _self);
+        }
+        if (_chapter is not null)
+        {
+            var currentKey = $"{SourceName}:{NovelId}:{_chapter.ChapterId}";
+            if (_scrollKey != currentKey)
+            {
+                if (_scrollBindingId is not null)
+                {
+                    await JS.InvokeVoidAsync("novelReader.reader.unbindScrollProgress", _scrollBindingId.Value);
+                }
+                _scrollKey = currentKey;
+                await SaveLocalScrollIfNewerAsync(currentKey);
+                var fallback = _novel?.LastReadIndex == _chapter.Index ? _novel.ProgressScrollPosition : 0;
+                _scrollBindingId = await JS.InvokeAsync<int>("novelReader.reader.bindScrollProgress", currentKey, fallback);
+            }
         }
     }
 
@@ -362,6 +503,7 @@ else
             {
                 await JS.InvokeVoidAsync("novelReader.reader.scrollImagePage", _imageReader, target);
             }
+
             await InvokeAsync(StateHasChanged);
             return;
         }
@@ -376,10 +518,150 @@ else
         }
     }
 
+    private async Task LoadBookmarksAsync()
+    {
+        _bookmarks = [];
+        var cloudId = _novel?.CloudId;
+        if (!Auth.IsSignedIn || string.IsNullOrWhiteSpace(cloudId) || !Network.IsOnline)
+        {
+            return;
+        }
+
+        try
+        {
+            _bookmarks = (await Cloud.GetBookmarksAsync(cloudId)).ToList();
+        }
+        catch (InvalidOperationException ex)
+        {
+            _bookmarkError = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _bookmarkError = "Bookmarks could not be reached. Try again when you’re back online.";
+        }
+    }
+
+    private async Task SaveLocalScrollIfNewerAsync(string key)
+    {
+        var saved = await JS.InvokeAsync<ScrollPositionSnapshot?>("novelReader.reader.getSavedScrollPosition", key);
+        if (saved is null || _novel is null || _chapter is null
+            || saved.UpdatedUtc <= (_novel.ProgressUpdatedUtc ?? DateTimeOffset.MinValue))
+        {
+            return;
+        }
+
+        _novel.LastReadIndex = _chapter.Index;
+        _novel.ProgressScrollPosition = Math.Max(0, saved.Position);
+        _novel.ProgressUpdatedUtc = saved.UpdatedUtc;
+        await Store.PutNovelAsync(_novel);
+        await Sync.SyncAsync();
+    }
+
+    private void OnNetworkChanged()
+    {
+        var key = _scrollKey;
+        if (Network.IsOnline && key is not null)
+        {
+            _ = InvokeAsync(() => SaveLocalScrollIfNewerAsync(key));
+        }
+    }
+
+    private async Task AddBookmarkAsync()
+    {
+        if (_novel?.CloudId is null || _chapter is null)
+        {
+            return;
+        }
+        if (!Network.IsOnline)
+        {
+            _bookmarkError = "Connect to the internet to save a cloud bookmark.";
+            return;
+        }
+
+        _bookmarkBusy = true;
+        _bookmarkError = null;
+        try
+        {
+            await Cloud.AddBookmarkAsync(_novel.CloudId, _chapter.Index, _newBookmarkNote.Trim());
+            _newBookmarkNote = "";
+            await LoadBookmarksAsync();
+            Toast.Show("Bookmark saved to your cloud library.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            _bookmarkError = ex.Message;
+        }
+        finally
+        {
+            _bookmarkBusy = false;
+        }
+    }
+
+    private void BeginBookmarkEdit(CloudBookmark bookmark)
+    {
+        _editingBookmarkId = bookmark.Id;
+        _editingBookmarkNote = bookmark.Note;
+        _bookmarkError = null;
+    }
+
+    private void CancelBookmarkEdit()
+    {
+        _editingBookmarkId = null;
+        _editingBookmarkNote = "";
+    }
+
+    private async Task UpdateBookmarkAsync(string id)
+    {
+        _bookmarkBusy = true;
+        _bookmarkError = null;
+        try
+        {
+            await Cloud.UpdateBookmarkAsync(id, _editingBookmarkNote.Trim());
+            CancelBookmarkEdit();
+            await LoadBookmarksAsync();
+            Toast.Show("Bookmark note updated.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            _bookmarkError = ex.Message;
+        }
+        finally
+        {
+            _bookmarkBusy = false;
+        }
+    }
+
+    private async Task DeleteBookmarkAsync(CloudBookmark bookmark)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", "Delete this bookmark?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        _bookmarkBusy = true;
+        _bookmarkError = null;
+        try
+        {
+            await Cloud.DeleteBookmarkAsync(bookmark.Id);
+            await LoadBookmarksAsync();
+            Toast.Show("Bookmark deleted.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            _bookmarkError = ex.Message;
+        }
+        finally
+        {
+            _bookmarkBusy = false;
+        }
+    }
+
     private void CloseDrawer() => _drawerOpen = false;
 
     public async ValueTask DisposeAsync()
     {
+        Network.Changed -= OnNetworkChanged;
         await Store.RevokeImagePageUrlsAsync(_imagePageUrls);
         if (_keyboardBindingId is not null)
         {
@@ -401,6 +683,22 @@ else
             {
             }
         }
+        if (_scrollBindingId is not null)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("novelReader.reader.unbindScrollProgress", _scrollBindingId.Value);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
         _self?.Dispose();
+    }
+
+    private sealed class ScrollPositionSnapshot
+    {
+        public double Position { get; set; }
+        public DateTimeOffset UpdatedUtc { get; set; }
     }
 }
