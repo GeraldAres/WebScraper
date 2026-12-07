@@ -11,6 +11,7 @@ using NovelReader.Shared.Contracts;
 using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
+DevelopmentDotEnv.LoadIfDevelopment(builder.Configuration, builder.Environment);
 
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
@@ -107,8 +108,7 @@ app.MapGet("/api/config", (IConfiguration configuration) =>
     return Results.Ok(new
     {
         url = validUrl ? url : null,
-        anonKey = validUrl ? anonKey : null,
-        configured = validUrl && !string.IsNullOrWhiteSpace(anonKey)
+        anonKey = validUrl ? anonKey : null
     });
 });
 app.MapStaticAssets();

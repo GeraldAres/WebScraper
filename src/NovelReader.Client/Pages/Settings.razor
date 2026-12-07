@@ -4,6 +4,7 @@
 @inject IOfflineStore Store
 @inject AuthService Auth
 @inject ISyncService Sync
+@inject NavigationManager Nav
 
 <PageTitle>Settings · @AppInfo.ShortName</PageTitle>
 <PageHeader Title="Settings" Subtitle="Your reading space, your way." />
@@ -12,11 +13,11 @@
     <section class="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900" aria-labelledby="account-heading">
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-                <h2 id="account-heading" class="font-serif text-xl font-semibold">Your library</h2>
-                <p class="mt-1 text-sm text-stone-600 dark:text-stone-400">Read as a guest on this device, or sign in to sync your library.</p>
+                <h2 id="account-heading" class="font-serif text-xl font-semibold">Your account</h2>
+                <p class="mt-1 text-sm text-stone-600 dark:text-stone-400">Your offline library is private to this account on this device.</p>
             </div>
             <span class="rounded-full bg-stone-100 px-3 py-1 text-xs font-medium text-stone-700 dark:bg-zinc-800 dark:text-stone-200">
-                @(Auth.IsSignedIn ? "Signed in" : "Guest")
+                Signed in
             </span>
         </div>
 
@@ -24,8 +25,12 @@
         {
             <p class="mt-4 text-sm text-stone-600 dark:text-stone-400" role="status">Checking cloud account settings…</p>
         }
-        else if (Auth.IsSignedIn)
+        else
         {
+            @if (!string.IsNullOrWhiteSpace(Auth.DisplayName))
+            {
+                <p class="mt-4 font-medium">@Auth.DisplayName</p>
+            }
             <p class="mt-4 text-sm">@Auth.Email</p>
             @if (Auth.SessionPersistenceWarning is not null)
             {
@@ -41,50 +46,6 @@
             <button type="button" class="mt-4 block min-h-11 rounded-lg border border-stone-300 px-4 text-sm font-medium hover:bg-stone-100 dark:border-zinc-700 dark:hover:bg-zinc-800" disabled="@_busy" @onclick="SignOutAsync">
                 @(_busy ? "Please wait…" : "Sign out")
             </button>
-        }
-        else if (!Auth.IsConfigured)
-        {
-            <p class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100" role="status">
-                Cloud accounts are not configured yet. You can still add, download, import, and read books on this device.
-            </p>
-            <button type="button" class="mt-3 min-h-11 rounded-lg bg-teal-800 px-4 text-sm font-medium text-white hover:bg-teal-900 dark:bg-teal-400 dark:text-zinc-950" @onclick="ContinueAsGuest">Continue as guest</button>
-        }
-        else
-        {
-            <div class="mt-5 space-y-4">
-                <div class="flex gap-2" role="group" aria-label="Account action">
-                    <button type="button" class="@AuthModeClass(false)" aria-pressed="@(!_createAccount)" @onclick="() => _createAccount = false">Sign in</button>
-                    <button type="button" class="@AuthModeClass(true)" aria-pressed="@_createAccount" @onclick="() => _createAccount = true">Create account</button>
-                </div>
-                <form class="space-y-3" @onsubmit="SubmitAuthAsync" @onsubmit:preventDefault>
-                    <div>
-                        <label for="account-email" class="block text-sm font-medium">Email</label>
-                        <input id="account-email" type="email" required autocomplete="email" @bind="_email" @bind:event="oninput"
-                               class="mt-1 min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" />
-                    </div>
-                    <div>
-                        <label for="account-password" class="block text-sm font-medium">Password</label>
-                        <input id="account-password" type="password" required minlength="6"
-                               autocomplete="@(_createAccount ? "new-password" : "current-password")"
-                               @bind="_password" @bind:event="oninput"
-                               class="mt-1 min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" />
-                        <p class="mt-1 text-xs text-stone-500 dark:text-stone-400">Use at least six characters.</p>
-                    </div>
-                    @if (_authError is not null)
-                    {
-                        <p class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100" role="alert" aria-live="assertive">@_authError</p>
-                    }
-                    @if (_authMessage is not null)
-                    {
-                        <p class="rounded-lg border border-teal-300 bg-teal-50 p-3 text-sm text-teal-950 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-100" role="status" aria-live="polite">@_authMessage</p>
-                    }
-                    <button type="submit" class="min-h-11 w-full rounded-lg bg-teal-800 px-4 text-sm font-medium text-white hover:bg-teal-900 disabled:opacity-60 dark:bg-teal-400 dark:text-zinc-950" disabled="@_busy">
-                        @(_busy ? "Connecting…" : _createAccount ? "Create your account" : "Sign in and sync")
-                    </button>
-                </form>
-                <div class="flex items-center gap-3 text-xs text-stone-500 dark:text-stone-400"><span class="h-px flex-1 bg-stone-200 dark:bg-zinc-700"></span>or keep it local<span class="h-px flex-1 bg-stone-200 dark:bg-zinc-700"></span></div>
-                <button type="button" class="min-h-11 w-full rounded-lg border border-stone-300 px-4 text-sm font-medium hover:bg-stone-100 dark:border-zinc-700 dark:hover:bg-zinc-800" @onclick="ContinueAsGuest">Continue as guest</button>
-            </div>
         }
     </section>
 
@@ -141,11 +102,6 @@
     private BrowserStorageInfo? _storage;
     private bool _storageLoading = true;
     private string? _storageError;
-    private string _email = "";
-    private string _password = "";
-    private string? _authError;
-    private string? _authMessage;
-    private bool _createAccount;
     private bool _busy;
     private string SyncStatusText => Sync.Status switch
     {
@@ -203,74 +159,17 @@
         return $"{amount:0.#} {units[index]}";
     }
 
-    private string AuthModeClass(bool createAccount) =>
-        $"min-h-11 flex-1 rounded-lg px-3 text-sm font-medium {(createAccount == _createAccount ? "bg-stone-900 text-white dark:bg-stone-100 dark:text-zinc-950" : "border border-stone-300 hover:bg-stone-100 dark:border-zinc-700 dark:hover:bg-zinc-800")}";
-
-    private async Task SubmitAuthAsync()
-    {
-        _authError = null;
-        _authMessage = null;
-        if (!System.Net.Mail.MailAddress.TryCreate(_email.Trim(), out _))
-        {
-            _authError = "Enter a valid email address.";
-            return;
-        }
-        if (_password.Length < 6)
-        {
-            _authError = "Your password must be at least six characters.";
-            return;
-        }
-
-        _busy = true;
-        try
-        {
-            if (_createAccount)
-            {
-                await Auth.SignUpAsync(_email.Trim(), _password);
-                _authMessage = "Account created. If email confirmation is enabled, check your inbox before signing in.";
-            }
-            else
-            {
-                await Auth.SignInAsync(_email.Trim(), _password);
-                await Sync.SyncAsync();
-                _authMessage = "You’re signed in. Your library is syncing across devices.";
-            }
-            _password = "";
-        }
-        catch (InvalidOperationException ex)
-        {
-            if (ex.Message.StartsWith("Your account was created", StringComparison.Ordinal))
-            {
-                _authMessage = ex.Message;
-                _password = "";
-            }
-            else
-            {
-                _authError = ex.Message;
-            }
-        }
-        catch (HttpRequestException)
-        {
-            _authError = "The cloud service could not be reached. Check your connection and try again.";
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
-
     private async Task SignOutAsync()
     {
         _busy = true;
-        _authError = null;
         try
         {
             await Auth.SignOutAsync();
-            _authMessage = "You’re signed out. Your saved books remain available on this device.";
+            Nav.NavigateTo("/signin", replace: true);
         }
         catch (HttpRequestException)
         {
-            _authError = "You were signed out on this device, but the cloud sign-out request could not be reached.";
+            Nav.NavigateTo("/signin", replace: true);
         }
         finally
         {
@@ -281,14 +180,14 @@
     private async Task RetrySyncAsync()
     {
         _busy = true;
-        await Sync.SyncAsync();
-        _busy = false;
-    }
-
-    private void ContinueAsGuest()
-    {
-        _authMessage = "You’re reading as a guest. Your library stays on this device.";
-        _authError = null;
+        try
+        {
+            await Sync.SyncAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private void OnAuthChanged() => InvokeAsync(StateHasChanged);

@@ -28,6 +28,7 @@ public static class SupabaseUserScope
         {
             throw new InvalidOperationException("The signed-in Supabase session has no valid user ID.");
         }
+
         return parsed.ToString();
     }
 
@@ -38,4 +39,36 @@ public static class SupabaseUserScope
         Guid.TryParse(sessionUserId, out var sessionId)
         && Guid.TryParse(rowUserId, out var rowId)
         && sessionId == rowId;
+}
+
+public static class AuthRoutePolicy
+{
+    public static bool IsPublicPath(string path)
+    {
+        var normalized = path.Split('?', '#')[0].Trim('/');
+        return normalized.Length == 0
+            || normalized.Equals("signin", StringComparison.OrdinalIgnoreCase)
+            || normalized.Equals("signup", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string? GetSafeReturnUrl(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var path = value.Trim();
+        if (path.StartsWith("//", StringComparison.Ordinal)
+            || path.Contains('\\')
+            || path.Contains(':')
+            || path.StartsWith("/signin", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/signup", StringComparison.OrdinalIgnoreCase)
+            || !Uri.TryCreate(path, UriKind.Relative, out _))
+        {
+            return null;
+        }
+
+        return path.StartsWith("/", StringComparison.Ordinal) ? path : $"/{path}";
+    }
 }

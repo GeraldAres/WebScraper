@@ -10,9 +10,10 @@ public interface IAuthService
     bool IsConfigured { get; }
     bool IsSignedIn { get; }
     string? Email { get; }
+    string? DisplayName { get; }
     event Action? Changed;
     Task InitializeAsync(CancellationToken cancellationToken = default);
-    Task SignUpAsync(string email, string password, CancellationToken cancellationToken = default);
+    Task SignUpAsync(string email, string password, string displayName, CancellationToken cancellationToken = default);
     Task SignInAsync(string email, string password, CancellationToken cancellationToken = default);
     Task SignOutAsync(CancellationToken cancellationToken = default);
 }
@@ -43,6 +44,9 @@ public sealed class PendingSyncAction
     public required string Kind { get; set; }
     public required string CloudId { get; set; }
     public string? OwnerId { get; set; }
+    public string? NovelCloudId { get; set; }
+    public int? ChapterIndex { get; set; }
+    public string? Note { get; set; }
     public DateTimeOffset CreatedUtc { get; set; }
 }
 

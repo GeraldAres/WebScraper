@@ -14,7 +14,7 @@
 @if (_novel is not null)
 {
     <nav class="mb-5 flex min-w-0 items-center gap-2 text-sm text-stone-600 dark:text-stone-400" aria-label="Breadcrumb">
-        <a href="/" class="shrink-0 hover:text-teal-800 dark:hover:text-teal-300">Library</a>
+        <a href="/library" class="shrink-0 hover:text-teal-800 dark:hover:text-teal-300">Library</a>
         <span aria-hidden="true">/</span>
         <span class="truncate font-medium text-stone-900 dark:text-stone-100">@_novel.Metadata.Title</span>
     </nav>
@@ -30,7 +30,7 @@ else if (_novel is null)
     {
         <PageHeader Title="Novel unavailable" Subtitle="The saved novel could not be loaded from this browser." />
         <p class="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100" role="alert">@_storageError</p>
-        <a href="/" class="mt-4 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-stone-100 dark:hover:bg-zinc-800">Return to Library</a>
+        <a href="/library" class="mt-4 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-stone-100 dark:hover:bg-zinc-800">Return to Library</a>
     }
     else
     {

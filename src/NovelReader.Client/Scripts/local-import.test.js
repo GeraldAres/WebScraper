@@ -9,6 +9,7 @@ import { parseFile, prepareImageImportForInterop, saveImageImport } from './loca
 import { deleteNovel, getAllJobs, getChaptersForNovel, getImagePagesForChapter, init, putChapter, putJob, putNovel } from './offline-db.js';
 
 globalThis.DOMParser = DOMParser;
+const testUserId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 test('splits BOM-prefixed UTF-8 novel text at chapter and Roman numeral headings', async () => {
     const text = await readFile(new URL('../../../tests/NovelReader.Tests/Fixtures/import-sample.txt', import.meta.url), 'utf8');
@@ -103,7 +104,7 @@ test('parses image archives into naturally sorted folder chapters and root-file 
 });
 
 test('saves image blobs with imported metadata and removes them when the novel is deleted', async () => {
-    await init();
+    await init(testUserId);
     const imported = prepareImageImportForInterop({
         isImageImport: true,
         title: 'Image book',
@@ -116,7 +117,7 @@ test('saves image blobs with imported metadata and removes them when the novel i
     const novel = { id: 'local:image-book' };
     const chapters = [{ novelId: novel.id, chapterId: '0', title: 'Chapter 1', index: 0, html: '', imagePageCount: 1 }];
 
-    await saveImageImport(imported.imageImportToken, novel, chapters);
+    await saveImageImport(imported.imageImportToken, novel, chapters, testUserId);
 
     const pages = await getImagePagesForChapter(novel.id, '0');
     assert.equal(pages.length, 1);
@@ -128,13 +129,13 @@ test('saves image blobs with imported metadata and removes them when the novel i
 });
 
 test('marks persisted running jobs as interrupted and deletes novel data together', async () => {
-    await init();
+    await init(testUserId);
     await putJob({ id: 'running-job', novelId: 'local:book-1', status: 'running' });
     await putJob({ id: 'completed-job', novelId: 'local:book-1', status: 'completed' });
     await putNovel({ id: 'local:book-1' });
     await putChapter({ novelId: 'local:book-1', chapterId: '1', index: 0 });
 
-    await init();
+    await init(testUserId);
     const jobs = await getAllJobs();
     assert.equal(jobs.find(job => job.id === 'running-job').status, 'interrupted');
     assert.equal(jobs.find(job => job.id === 'completed-job').status, 'completed');

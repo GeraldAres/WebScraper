@@ -15,7 +15,7 @@ From the solution directory:
 dotnet run --project .\src\NovelReader.Server\NovelReader.Server.csproj --launch-profile http
 ```
 
-Open http://localhost:5055. The client MSBuild targets install npm dependencies when needed and build Tailwind CSS, self-hosted fonts, and the IndexedDB/local-import JavaScript bundles. Without Supabase configuration the app remains fully usable as a guest.
+Open http://localhost:5055. The client MSBuild targets install npm dependencies when needed and build Tailwind CSS, self-hosted fonts, and the IndexedDB/local-import JavaScript bundles. Supabase must be configured; otherwise the app shows a full-page configuration error. Visitors can see the landing, sign-in, and create-account pages, and must sign in before opening the library or reader.
 
 To enable cloud accounts for local development, set secrets on the Server project:
 
@@ -24,7 +24,9 @@ dotnet user-secrets set "Supabase:Url" "https://your-project.supabase.co" --proj
 dotnet user-secrets set "Supabase:AnonKey" "your-public-anon-key" --project .\src\NovelReader.Server\NovelReader.Server.csproj
 ```
 
-Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL editor before signing up. Deployment configuration is in [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md).
+Alternatively, place `Supabase__Url` and `Supabase__AnonKey` in a root `.env` file. `Supabase__Url` must be the HTTPS project API URL (`https://<project-ref>.supabase.co`), never a PostgreSQL/database connection string. In Development only, the server reads just those two allowlisted settings from `.env` when they are not already configured; user-secrets and environment/command-line settings take precedence. It ignores a non-HTTPS URL and its paired anon key. It does not load other `.env` entries. Production never reads `.env`; configure real environment variables in the host instead. No dotenv package is used.
+
+Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL editor before signing up. Re-running it safely adds the profile fields, triggers, and backfill. Then run [`supabase/verify.sql`](./supabase/verify.sql); optional read-only account aggregates are in [`supabase/admin_queries.sql`](./supabase/admin_queries.sql). See [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) for dashboard setup, local live-RLS verification, and deployment configuration.
 
 ## Features
 
@@ -35,11 +37,21 @@ Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL editor be
 - Read image chapters in single-page or vertical-scroll mode. Page Blobs are stored in IndexedDB.
 - Use the two 30-chapter demo novels in Development at `https://demo.local/novels/lantern` and `https://demo.local/novels/orchard`; the demo source is not registered in production.
 - Store novels, chapters, and download jobs in IndexedDB. Read saved chapters, navigate previous/next, and see per-novel reading progress.
-- Continue as a guest or use Supabase email/password auth to sync text novels, chapters, bookmarks, and reading progress across browsers. IndexedDB remains the offline cache.
+- Use Supabase email/password auth to sync text novels, chapters, bookmarks, and reading progress across browsers. IndexedDB databases are separated by authenticated user and remain the offline cache.
 - Use a warm paper-and-ink theme, generated covers, library filtering/sorting, and reader typography/theme controls.
 - Use the responsive PWA shell and browser's storage status. Offline access requires a prior online visit and stored chapters.
 
 See the [user guide](./docs/USER_GUIDE.md) for workflows and limitations, [deployment guide](./docs/DEPLOYMENT.md) for builds and hosting, and [manual QA checklist](./docs/MANUAL_QA.md) for browser-only checks.
+
+## Demo script
+
+1. Start the Development server and open the landing page. Sign in or create an account (confirm the email first if confirmation is enabled).
+2. Open **Add Novel**, enter `https://demo.local/novels/lantern`, and resolve the Development-only 30-chapter fixture.
+3. Download all chapters and show progress, then open a saved chapter and change the reading position.
+4. Rename the novel, add a bookmark note, and show that the cloud sync status updates.
+5. Open a second browser profile with the same account to demonstrate cloud sync; use Settings to sign out and return to the sign-in page.
+
+The demo source is Development-only and is not available in a Production deployment.
 
 ## API
 
@@ -52,7 +64,7 @@ The optional `GenericArticleSource` has no site entries by default. Enabling a s
 
 ## Supabase security
 
-The browser uses Supabase Auth and PostgREST directly over HTTPS. The Supabase URL and anon key are public configuration returned by `/api/config` from `Supabase__Url` and `Supabase__AnonKey`; keep production values in host environment variables and local development values in .NET user-secrets. The anon key is public by design: row-level security in [`supabase/schema.sql`](./supabase/schema.sql) is the data boundary. Every table has RLS policies scoped to `auth.uid()`. Never add, store, or expose a `service_role` key in this app. Image archive page Blobs remain local because the cloud schema stores text chapter content.
+The browser uses Supabase Auth and PostgREST directly over HTTPS. The Supabase project API URL and anon key are public configuration returned by `/api/config` from `Supabase__Url` and `Supabase__AnonKey`; keep production values in host environment variables and local development values in .NET user-secrets. Do not put a PostgreSQL connection string or database password in `Supabase__Url`; this app never connects directly to the database. The anon key is public by design: row-level security in [`supabase/schema.sql`](./supabase/schema.sql) is the data boundary. Every table has RLS policies scoped to `auth.uid()`. Never add, store, or expose a `service_role` key in this app. Image archive page Blobs remain local because the cloud schema stores text chapter content.
 
 ## Tests and CSS
 

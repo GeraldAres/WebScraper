@@ -82,7 +82,7 @@
 - Added an idempotent `supabase/schema.sql` with profiles, novels, chapters, reading progress, bookmarks, indexes, signup profile trigger, and RLS policies for all tables. Child-row policies also require an owned parent novel.
 - Chose direct Supabase Auth/PostgREST REST calls from the Blazor WASM client instead of `supabase-csharp`: this keeps the browser integration on standard `HttpClient`/CORS and makes the public anon key and user bearer token explicit, with no server proxy for user data.
 - Added `/api/config` backed only by `Supabase:Url` and `Supabase:AnonKey`, .NET user-secrets support, `.env.example`, and `.env` ignores. No Supabase values are stored in `appsettings.json`; never use a `service_role` key.
-- Added email/password auth, persisted/refreshable sessions, guest mode, sync state, library/chapters/bookmarks/progress REST operations, IndexedDB pull/push, timestamp-based progress merge, and a queued offline cloud-delete operation.
+- Added email/password auth, persisted/refreshable sessions, protected routes, sync state, library/chapters/bookmarks/progress REST operations, IndexedDB pull/push, timestamp-based progress merge, and queued offline cloud operations.
 - Added cloud metadata editing, confirmation-based cloud deletion, bookmark note create/edit/delete, and scroll-position persistence for the reader.
 - Supabase account setup, real RLS behavior, email confirmation, cross-browser sync, and deployment remain unverified until a real Supabase project and hosting account are configured. Image archive Blobs remain device-local because the schema stores text chapter content.
 
@@ -105,9 +105,29 @@
 - Responsive browser sweep: 20 route/viewport combinations across `/library`, `/add`, `/novel/test`, `/reader/gutenberg/123/1`, and `/settings` at 360, 768, 1280, and 1920 px returned HTTP 200 with no horizontal overflow or console errors. Reader content with an actually saved chapter, offline mode, keyboard/touch use, and live authentication were not part of this empty-state sweep.
 - Live `/robots.txt` behavior was checked for the Wikimedia paths before implementation; no live scraping tests were run. A local browser smoke check was performed as recorded above; the remaining manual QA list is still unchecked.
 
+## Part H: Development Supabase config safety — complete
+
+- Confirmed `.env` is ignored and not tracked by examining `.gitignore` and the Git index directly without invoking Git commands. `.env.example` contains placeholders only. Secret-pattern scans excluded `.env`; its values were not printed.
+- Earlier config inspection found a local `Supabase__Url` value with a PostgreSQL scheme. It was not used as a database connection or returned by `/api/config`, and that process was stopped immediately. On 2026-12-07, the current local `/api/config` check reported a valid HTTPS Supabase URL and a non-empty public anon key; neither value was recorded here. Live authentication and RLS remain unverified.
+- Hardened the Development `.env` loader to ignore non-HTTPS `Supabase__Url` values and the paired anon key, preserve higher-priority configuration, and avoid loading `.env` outside Development. Added isolated tests for allowlisting, invalid URL rejection, and Production behavior.
+- Documented that `Supabase__Url` must be the HTTPS project API URL and must never contain a PostgreSQL connection string or database password.
+- Post-hardening validation: clean Release build succeeded with 0 warnings/errors; full .NET tests passed 53/53; JS tests passed 8/8; JS syntax check and Tailwind build succeeded. The opt-in live RLS script was skipped as intended because `RUN_LIVE_TESTS` was not enabled. With isolated placeholder public settings (and no `.env` fallback), `/api/config` returned exactly `url` and `anonKey`, and the Settings page displayed sign-in/create-account controls; no credentials were submitted. Live SQL/RLS, sign-in against the actual project, and hosting remain unverified.
+
 ## Known issues / unverified
 
 - Real-browser airplane-mode, installation, keyboard/touch-only, storage-quota, and 360/768/1280/1920 px viewport checks remain unchecked in `docs/MANUAL_QA.md`.
 - Wikimedia, generic-source, and local-import automated tests use saved fixtures; no live source scraping test was run. Generic-site selectors still require deployment-specific verification against an approved site.
 - Local imported EPUB/TXT/image data remains subject to each browser's IndexedDB quota and persistent-storage policy.
 - Supabase project setup, live auth/RLS/second-browser CRUD, Render/Fly hosting, public HTTPS URL, and production console/network checks remain unverified without project credentials and hosting access.
+- Do not inspect or reuse a PostgreSQL connection string or database password in this app. The `.env` URL must always be the HTTPS Supabase API URL; the application rejects invalid schemes.
+
+## Current authentication and submission-readiness pass
+
+- Removed guest access; landing, sign-in, and create-account are public, while library, add, novel, reader, and settings routes require an account and preserve a safe return URL.
+- Added signup validation, confirmation-required messaging, own-profile updates, persistent sessions with refresh handling, account-scoped IndexedDB, and queued bookmark writes.
+- Added profile trigger/backfill/admin read-only SQL, strengthened schema/RLS verification, and extended the opt-in live RLS check to include profiles and a 30-chapter novel with two users.
+- Retained UUID cloud IDs and the existing novel-before-chapter upload flow; the server supplies the signed-in access token as bearer, owner ID, and 10-chapter batches.
+- Validation: clean Release build succeeded with 0 warnings/errors; full Release `dotnet test --no-build` passed 57/57; `npm run test:import` passed 9/9; Tailwind CSS and JavaScript bundles built successfully; Node syntax checks passed for app.js, offline-db.js, and local-import.js. Local browser checks passed for landing/sign-in/create-account at 360, 768, 1280, and 1920 px, and signed-out redirects with return URLs for library, add, novel detail, reader, and settings; no console errors, warnings, or failed requests occurred on those checks. `/health` returned HTTP 200.
+- Secret-pattern scan found no JWTs, service-role key formats, private-key blocks, password assignments, database connection strings with credentials, or common provider tokens in non-ignored source files. `.gitignore` excludes `.env` and `.env.*` while allowing `.env.example`, whose values are placeholders. Git commands were not run as requested, so whether any ignored file is already tracked could not be verified.
+- Not verified: real signup/sign-in, live profile/RLS/CRUD behavior, cloud restoration, two-user browser isolation, signed-in/offline responsive behavior, or live hosted deployment. A safe invalid signup probe during the earlier diagnosis returned HTTP 422 for a too-short password; no account was created.
+- Docker CLI was unavailable. Static review confirmed the Dockerfile's Node/.NET 10 build stage, ASP.NET 10 runtime, production environment, port 8080, and server entrypoint. It was not built or run; exact commands are documented in `docs/DEPLOYMENT.md`.

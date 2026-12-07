@@ -1,13 +1,16 @@
 using Microsoft.JSInterop;
 using NovelReader.Client.Data;
+using NovelReader.Client.Models;
+using System.Text.Json;
 
 namespace NovelReader.Client.Services;
 
 public sealed class OfflineStore : IOfflineStore, IAsyncDisposable
 {
+    private static readonly JsonSerializerOptions SessionJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IJSRuntime _js;
     private IJSObjectReference? _module;
-    private bool _initialized;
+    private string? _initializedUserId;
 
     public OfflineStore(IJSRuntime js)
     {
@@ -16,14 +19,34 @@ public sealed class OfflineStore : IOfflineStore, IAsyncDisposable
 
     public async Task InitializeAsync()
     {
-        if (_initialized)
+        var storedSession = await _js.InvokeAsync<string?>("novelReader.account.getSession");
+        SupabaseSession? session;
+        try
+        {
+            session = string.IsNullOrWhiteSpace(storedSession)
+                ? null
+                : JsonSerializer.Deserialize<SupabaseSession>(storedSession, SessionJsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException("The saved account session is invalid. Sign in again before opening offline storage.", ex);
+        }
+
+        if (session is null || !SupabaseSessionPolicy.IsValid(session)
+            || !Guid.TryParse(session.User.Id, out var ownerId))
+        {
+            throw new InvalidOperationException("Sign in before opening offline library storage.");
+        }
+
+        var normalizedUserId = ownerId.ToString();
+        if (_initializedUserId == normalizedUserId)
         {
             return;
         }
 
-        _module = await _js.InvokeAsync<IJSObjectReference>("import", "./js/offline-db.js");
-        await _module.InvokeVoidAsync("init");
-        _initialized = true;
+        _module ??= await _js.InvokeAsync<IJSObjectReference>("import", "./js/offline-db.js");
+        await _module.InvokeVoidAsync("init", normalizedUserId);
+        _initializedUserId = normalizedUserId;
     }
 
     public async Task PutNovelAsync(StoredNovel novel)
@@ -141,10 +164,7 @@ public sealed class OfflineStore : IOfflineStore, IAsyncDisposable
 
     private async Task EnsureAsync()
     {
-        if (!_initialized)
-        {
-            await InitializeAsync();
-        }
+        await InitializeAsync();
     }
 
     public async ValueTask DisposeAsync()

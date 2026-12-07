@@ -6,10 +6,10 @@ This checklist maps implemented work to the requested rubric. **Implemented** me
 
 | Rubric item | Implementation | Verification still needed |
 | --- | --- | --- |
-| Consistent layout and navigation | Shared shell and responsive layouts in `src/NovelReader.Client/Components/` and `Layout/`; routed pages in `Pages/` | Manually inspect every route and active navigation state |
-| Responsive across viewport sizes | Responsive Tailwind rules in `src/NovelReader.Client/Styles/app.css` | Automated width/overflow checks passed for empty-state routes at 360, 768, 1280, and 1920 px; inspect full-content states visually using [`MANUAL_QA.md`](./MANUAL_QA.md) |
+| Public landing/sign-in/create-account and protected app navigation | `Pages/Landing.razor`, `Pages/Account.razor`, `Components/AuthGuard.razor`, and shared layouts | Manually inspect route redirects, return URL, and account menu |
+| Responsive across viewport sizes | Responsive Tailwind rules in `src/NovelReader.Client/Styles/app.css` | Signed-out public pages and auth redirects were checked at 360, 768, 1280, and 1920 px; signed-in and full-content states remain to be inspected using [`MANUAL_QA.md`](./MANUAL_QA.md) |
 | Async feedback, validation, friendly errors | Loading/status UI in pages and service error handling under `src/NovelReader.Client/Services/` | Exercise slow, failed, offline, and invalid-input states in a real browser |
-| Landing, continue shelf, suggested starting points, empty states | Library home in `src/NovelReader.Client/Pages/Library.razor` | Check visual hierarchy and links in a browser |
+| Landing, continue shelf, suggested starting points, empty states | Public landing in `src/NovelReader.Client/Pages/Landing.razor`; library shelves in `Pages/Library.razor` | Check visual hierarchy and links in a browser |
 | Cover-forward library, generated covers, progress, filters/sort, grid/list | Library and novel-card UI under `src/NovelReader.Client/Pages/` and `Components/` | Verify interactions, contrast, keyboard use, and narrow layouts |
 | Novel detail and chapter actions | `src/NovelReader.Client/Pages/NovelDetail.razor` | Validate range boundaries and download states against real content |
 | Reader controls and themes | `src/NovelReader.Client/Pages/Reader.razor` and `Styles/app.css` | Verify persisted position, keyboard shortcuts, drawer, and all themes |
@@ -32,11 +32,11 @@ This checklist maps implemented work to the requested rubric. **Implemented** me
 
 | Rubric item | Implementation | Verification still needed |
 | --- | --- | --- |
-| Schema, relations, indexes, profile signup trigger | [`supabase/schema.sql`](../supabase/schema.sql) | Run idempotently in a real Supabase project and inspect results |
+| Schema, relations, indexes, profile signup/sign-in triggers and backfill | [`supabase/schema.sql`](../supabase/schema.sql) | Re-run idempotently in the target Supabase project and inspect results |
 | RLS on every table and ownership policies | Policies in `supabase/schema.sql`, including child ownership through the parent novel | Test as two distinct users against the live API |
 | Public anon key and no service-role usage | `/api/config` and browser Auth/PostgREST client in `src/NovelReader.Server/Program.cs` and `src/NovelReader.Client/Services/`; security model in `README.md` | Verify deployment environment values and network requests |
-| Email/password auth, persistent session, guest flow | `src/NovelReader.Client/Services/AuthService.cs` and Settings UI | Test confirmation, refresh, sign-out, and recovery with configured email provider |
-| CRUD, merge, offline cache, progress conflict policy | Cloud and sync services in `src/NovelReader.Client/Services/`; IndexedDB interop in `Scripts/offline-db.js` | Test create/read/update/delete, offline edits, progress conflict, and another browser against live Supabase |
+| Email/password auth, persistent session, refresh, sign-out, route guard | `Services/AuthService.cs`, `Components/AuthGuard.razor`, and `Pages/Account.razor` | Test confirmation, refresh, offline recovery, and sign-out with a real account |
+| CRUD, merge, offline cache, progress conflict policy | Cloud and sync services in `src/NovelReader.Client/Services/`; per-user IndexedDB in `Scripts/offline-db.js` | Test create/read/update/delete, offline edits, progress conflict, and another browser against live Supabase |
 | Bookmark operations and novel cascade | Cloud library service and Reader UI | Verify database cascade and RLS behavior live |
 | Supabase project connected to deployed app | Not provisioned in this repository | **Manual/external:** configure project URL and anon key in hosting environment, then smoke-test |
 

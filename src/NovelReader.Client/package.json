@@ -8,7 +8,8 @@
     "css:build": "npm run fonts:copy && npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --minify",
     "css:watch": "npm run fonts:copy && npx @tailwindcss/cli -i ./Styles/app.css -o ./wwwroot/css/app.css --watch",
     "js:build": "npx esbuild Scripts/offline-db.js --bundle --format=esm --outfile=wwwroot/js/offline-db.js && npx esbuild Scripts/local-import.js --bundle --format=esm --outfile=wwwroot/js/local-import.js",
-    "test:import": "node --test Scripts/local-import.test.js"
+    "test:import": "node --test Scripts/local-import.test.js Scripts/offline-db.test.js",
+    "test:rls-live": "node Scripts/rls-live-check.js"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.1",

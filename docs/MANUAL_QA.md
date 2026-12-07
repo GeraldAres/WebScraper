@@ -4,6 +4,8 @@ These checks require a real browser and are not covered by the automated test su
 
 ## Responsive layout
 
+- [x] While signed out, inspect landing, sign-in, and create-account pages at each width. Confirm there is no horizontal overflow and the protected navigation is not exposed.
+- [ ] While signed in, inspect Library, Add Novel, Novel Detail, Reader, and Settings at each width; confirm the account menu and sign-out action remain usable.
 - [ ] At 360 px wide, inspect Library, Add Novel, Novel Detail, Reader, and Settings. Confirm there is no horizontal page overflow, clipped primary action, or unusable control.
 - [ ] At 768 px wide, inspect the same pages and confirm the mobile navigation and reader chapter drawer remain usable.
 - [ ] At 1280 px wide, confirm the persistent sidebar, reader chapter list, and novel metadata/download layout render without overlap.
@@ -21,6 +23,16 @@ These checks require a real browser and are not covered by the automated test su
 - [ ] Confirm import, loading, download, offline, and error status changes are announced appropriately.
 - [ ] Enable the operating system's reduced-motion preference and confirm transitions and animations are minimized.
 - [ ] Inspect foreground/background contrast in both light and dark themes.
+
+## Authentication and account isolation
+
+- [ ] Confirm an invalid/missing Supabase configuration shows the full-page configuration error.
+- [ ] Confirm all protected routes redirect signed-out visitors to sign-in with a return URL, and a successful sign-in returns to that route.
+- [ ] Validate account name, email format, six-character minimum, password strength hint, and confirmation matching before signup.
+- [ ] With email confirmation enabled, verify the inbox notice and then confirm/sign in. With it disabled, verify signup creates a session and enters the app immediately.
+- [ ] Reload after sign-in, confirm the saved session restores and a near-expired token refreshes when online. Simulate offline after a prior successful sign-in and confirm the cached session, library, and saved chapters remain accessible.
+- [ ] Sign in as two different users in the same browser and verify each sees only the corresponding IndexedDB library, chapters, jobs, and image pages.
+- [ ] Use the account menu to confirm the displayed name/email and sign out. Verify sign-out prevents protected-route access.
 
 ## Import, persistence, and offline behavior
 
@@ -42,7 +54,8 @@ These checks require a real browser and are not covered by the automated test su
 
 ## Test record
 
-No real-browser checks are claimed as completed by this checklist. Record the date, browser/version, device or viewport, and outcome here when performed:
+Record the date, browser/version, device or viewport, and outcome here. The first row records the local signed-out Playwright sweep only; it is not evidence of live auth or signed-in behavior.
 
 | Date | Browser/version and device | Checks completed | Issues |
 | --- | --- | --- | --- |
+| 2026-12-07 | Integrated Playwright browser; version unavailable | Landing/sign-in/create-account at 360, 768, 1280, 1920 px; signed-out redirects from library, add, novel detail, reader, and settings | No overflow, console errors/warnings, or failed requests on tested paths. No signed-in account was used. |

@@ -1,6 +1,12 @@
 # User guide
 
-Leaflight Reader saves remote works and locally imported files in this browser so chapters remain available offline. Sign in to sync text libraries and bookmarks through Supabase, or continue as a guest. Gutenberg and Wikisource host public-domain works; Wikipedia articles are licensed under CC BY-SA 4.0 and include attribution in the app.
+Leaflight Reader requires a Supabase account. Signed-in readers can save remote works and locally imported files in their account-specific browser storage so chapters remain available offline, and sync text libraries and bookmarks through Supabase. Gutenberg and Wikisource host public-domain works; Wikipedia articles are licensed under CC BY-SA 4.0 and include attribution in the app.
+
+## Accounts and access
+
+The landing page, **Sign in**, and **Create account** are available before authentication. The library, Add Novel, detail, reader, and Settings require a signed-in account; an unauthenticated route redirects to sign-in and returns to the original page after successful sign-in. Account creation asks for a display name, valid email, password (at least six characters), and matching confirmation. When email confirmation is enabled, check the inbox before signing in; when disabled, account creation signs in immediately. Use the account menu in the app shell to see the account name/email and sign out. A forgot-password flow is not included in this release; configure and provide an account-recovery flow before production use.
+
+If Supabase is missing or invalid, the app shows a configuration error instead of offering guest mode. A session is retained in browser storage across reloads. After one successful sign-in, the cached session/config and account-specific IndexedDB allow saved pages to open offline; expired tokens are refreshed when connectivity returns. A separate IndexedDB database per user prevents a second account on the same browser from seeing the first account's offline library.
 
 ## Add a novel
 
@@ -28,11 +34,11 @@ Reading progress and chapter scroll position are saved locally. Signed-in readin
 
 ## Library, settings, and offline use
 
-The Library shows local books and the signed-in cloud library. Use the Settings account panel to create an account or sign in with email and password; if email confirmation is enabled, confirm the address before signing in. **Continue as guest** keeps all features that do not require a cloud account. Settings shows the sync state, lets you retry, and provides sign-out. Choose **Delete** and confirm to remove a novel and its chapters locally and from the cloud; offline deletions are queued until the next successful sync.
+The Library shows this account's local and synced books. Settings shows the sync state, lets you retry, and reports browser storage usage. Choose **Delete** and confirm to remove a novel and its chapters locally and from the cloud; offline deletions are queued until the next successful sync.
 
 The app shell and chapters already stored in IndexedDB can be used offline after a successful online visit. Looking up a remote work and downloading new remote chapters require a network connection. Local EPUB/TXT/CBZ/ZIP imports do not require one. Settings shows estimated browser storage use, quota, persistent-storage status, and a warning when use reaches 80% of the reported quota. Install the PWA from the browser's install prompt for a standalone app experience; installation and service-worker support require a secure context (HTTPS, or localhost).
 
-IndexedDB is the offline cache. Signed-in text libraries are stored in the user's Supabase account and can be restored by signing in on another browser. Clearing browser/site data removes the local cache, but synced text content can be downloaded again after signing in. Image archive page data is device-local and is not synced. There is no export or recovery service for unsynced local data.
+IndexedDB is the offline cache. Signed-in text libraries are stored in the user's Supabase account and can be restored by signing in on another browser. Clearing browser/site data removes the local cache, but synced text content can be downloaded again after signing in. Image archive page data is device-local and is not synced. Older data in the pre-account shared IndexedDB database is intentionally not assigned to a new account because its original owner cannot be established safely. There is no export or recovery service for unsynced local data.
 
 ## Supported sources and content
 

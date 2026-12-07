@@ -163,12 +163,12 @@ public sealed class SupabaseRestCloudLibraryService : ICloudLibraryService
         request.Headers.Add("Prefer", "return=representation");
         request.Content = JsonContent.Create(new[]
         {
-            new CloudBookmark
+            new
             {
-                UserId = userId,
-                NovelId = cloudId,
-                ChapterIndex = chapterIndex,
-                Note = note
+                user_id = userId,
+                novel_id = cloudId,
+                chapter_index = chapterIndex,
+                note
             }
         }, options: JsonOptions);
         using var response = await _auth.SendAsync(request, cancellationToken);

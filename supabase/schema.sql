@@ -2,8 +2,13 @@
 create table if not exists public.profiles (
     id uuid primary key references auth.users (id) on delete cascade,
     display_name text,
-    created_at timestamptz not null default now()
+    email text,
+    created_at timestamptz not null default now(),
+    last_sign_in_at timestamptz
 );
+
+alter table public.profiles add column if not exists email text;
+alter table public.profiles add column if not exists last_sign_in_at timestamptz;
 
 create table if not exists public.novels (
     id uuid primary key default gen_random_uuid(),
@@ -78,9 +83,41 @@ security definer
 set search_path = ''
 as $$
 begin
-    insert into public.profiles (id, display_name)
-    values (new.id, coalesce(new.raw_user_meta_data ->> 'display_name', ''))
+    insert into public.profiles (id, display_name, email, created_at, last_sign_in_at)
+    values (
+        new.id,
+        coalesce(new.raw_user_meta_data ->> 'display_name', ''),
+        new.email,
+        new.created_at,
+        new.last_sign_in_at
+    )
     on conflict (id) do nothing;
+    return new;
+end;
+$$;
+
+create or replace function public.update_profile_from_auth_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    insert into public.profiles (id, display_name, email, created_at, last_sign_in_at)
+    values (
+        new.id,
+        coalesce(new.raw_user_meta_data ->> 'display_name', ''),
+        new.email,
+        new.created_at,
+        new.last_sign_in_at
+    )
+    on conflict (id) do update
+    set email = excluded.email,
+        last_sign_in_at = coalesce(excluded.last_sign_in_at, public.profiles.last_sign_in_at),
+        display_name = coalesce(
+            nullif(excluded.display_name, ''),
+            public.profiles.display_name
+        );
     return new;
 end;
 $$;
@@ -100,6 +137,30 @@ drop trigger if exists create_profile_after_signup on auth.users;
 create trigger create_profile_after_signup
     after insert on auth.users
     for each row execute function public.create_profile_for_new_user();
+
+drop trigger if exists update_profile_after_auth_change on auth.users;
+create trigger update_profile_after_auth_change
+    after update of email, last_sign_in_at, raw_user_meta_data on auth.users
+    for each row execute function public.update_profile_from_auth_user();
+
+insert into public.profiles (id, display_name, email, created_at, last_sign_in_at)
+select
+    users.id,
+    coalesce(users.raw_user_meta_data ->> 'display_name', ''),
+    users.email,
+    users.created_at,
+    users.last_sign_in_at
+from auth.users users
+on conflict (id) do update
+set display_name = coalesce(
+        nullif(public.profiles.display_name, ''),
+        excluded.display_name
+    ),
+    email = excluded.email,
+    last_sign_in_at = coalesce(
+        excluded.last_sign_in_at,
+        public.profiles.last_sign_in_at
+    );
 
 drop trigger if exists set_novel_updated_at_before_update on public.novels;
 create trigger set_novel_updated_at_before_update

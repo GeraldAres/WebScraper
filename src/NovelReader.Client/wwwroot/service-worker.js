@@ -5,7 +5,6 @@ const SHELL = [
     '/js/app.js',
     '/js/offline-db.js',
     '/js/local-import.js',
-    '/js/app.js',
     '/_framework/blazor.web.js',
     '/manifest.webmanifest',
     '/offline.html',

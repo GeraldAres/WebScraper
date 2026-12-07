@@ -24,6 +24,16 @@ window.novelReader = {
                 return null;
             }
         },
+        getConfig: function () {
+            try {
+                return localStorage.getItem('novel-reader-supabase-config');
+            } catch {
+                return null;
+            }
+        },
+        setConfig: function (config) {
+            localStorage.setItem('novel-reader-supabase-config', config);
+        },
         setSession: function (session) {
             localStorage.setItem('novel-reader-supabase-session', session);
         },

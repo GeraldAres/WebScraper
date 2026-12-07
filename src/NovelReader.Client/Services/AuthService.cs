@@ -12,6 +12,7 @@ public sealed class AuthService : IAuthService
     private readonly HttpClient _http;
     private readonly IJSRuntime _js;
     private readonly ILogger<AuthService> _logger;
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private SupabaseConfig _config = new();
     private SupabaseSession? _session;
 
@@ -26,6 +27,7 @@ public sealed class AuthService : IAuthService
     public bool IsSignedIn => _session is not null && SupabaseSessionPolicy.IsValid(_session);
     public bool IsInitialized { get; private set; }
     public string? Email => _session?.User?.Email;
+    public string? DisplayName => _session?.User?.DisplayName;
     public string? SessionPersistenceWarning { get; private set; }
     internal string? UserId => _session?.User?.Id;
     internal string? AccessToken => _session?.AccessToken;
@@ -34,6 +36,11 @@ public sealed class AuthService : IAuthService
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
+        if (IsInitialized)
+        {
+            return;
+        }
+
         try
         {
             var stored = await _js.InvokeAsync<string?>("novelReader.account.getSession", cancellationToken);
@@ -54,16 +61,45 @@ public sealed class AuthService : IAuthService
         catch (JSException ex)
         {
             _logger.LogWarning(ex, "Browser session storage is unavailable.");
-            SessionPersistenceWarning = "This browser could not restore a saved sign-in. You can still continue as a guest.";
+            SessionPersistenceWarning = "This browser could not restore a saved sign-in. Check browser storage settings and sign in again.";
         }
 
         try
         {
             _config = await _http.GetFromJsonAsync<SupabaseConfig>("api/config", cancellationToken) ?? new();
+            if (_config.IsConfigured)
+            {
+                await _js.InvokeVoidAsync("novelReader.account.setConfig", cancellationToken, JsonSerializer.Serialize(_config, JsonOptions));
+            }
         }
         catch (HttpRequestException ex)
         {
-            _logger.LogInformation(ex, "Cloud configuration is unavailable while offline; local reading remains available.");
+            _logger.LogInformation(ex, "Cloud configuration is unavailable; trying the browser's saved public configuration.");
+            try
+            {
+                var storedConfig = await _js.InvokeAsync<string?>("novelReader.account.getConfig", cancellationToken);
+                _config = string.IsNullOrWhiteSpace(storedConfig)
+                    ? new()
+                    : JsonSerializer.Deserialize<SupabaseConfig>(storedConfig, JsonOptions) ?? new();
+            }
+            catch (JSException storageException)
+            {
+                _logger.LogWarning(storageException, "The saved public cloud configuration could not be restored.");
+                _config = new();
+            }
+            catch (JsonException configException)
+            {
+                _logger.LogWarning(configException, "The saved public cloud configuration is invalid.");
+                _config = new();
+            }
+        }
+        catch (JSException ex)
+        {
+            _logger.LogWarning(ex, "The public cloud configuration could not be cached in browser storage.");
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "The public cloud configuration returned by the server is invalid.");
             _config = new();
         }
 
@@ -77,19 +113,25 @@ public sealed class AuthService : IAuthService
         Changed?.Invoke();
     }
 
-    public async Task SignUpAsync(string email, string password, CancellationToken cancellationToken = default)
+    public async Task SignUpAsync(string email, string password, string displayName, CancellationToken cancellationToken = default)
     {
         EnsureConfigured();
         using var request = CreateRequest(HttpMethod.Post, "auth/v1/signup");
-        request.Content = JsonContent.Create(new { email, password });
+        request.Content = JsonContent.Create(new
+        {
+            email,
+            password,
+            data = new { display_name = displayName.Trim() }
+        });
         using var response = await SendAsync(request, cancellationToken);
         var auth = await ReadAuthResponseAsync(response, cancellationToken);
         if (auth.AccessToken is null || auth.User is null)
         {
-            throw new InvalidOperationException("Your account was created. Check your email to confirm it, then sign in.");
+            throw new EmailConfirmationRequiredException();
         }
 
         await SetSessionAsync(CreateSession(auth), cancellationToken);
+        await UpdateOwnProfileAsync(displayName, cancellationToken);
     }
 
     public async Task SignInAsync(string email, string password, CancellationToken cancellationToken = default)
@@ -106,6 +148,7 @@ public sealed class AuthService : IAuthService
         }
 
         await SetSessionAsync(CreateSession(auth), cancellationToken);
+        await UpdateOwnProfileAsync(auth.User.DisplayName ?? "", cancellationToken);
     }
 
     public async Task SignOutAsync(CancellationToken cancellationToken = default)
@@ -145,8 +188,23 @@ public sealed class AuthService : IAuthService
         return request;
     }
 
-    internal async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        await _http.SendAsync(request, cancellationToken);
+    internal async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (_session is not null
+            && request.Headers.Authorization?.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) == true
+            && request.Headers.Authorization.Parameter == _session.AccessToken)
+        {
+            await EnsureFreshSessionAsync(cancellationToken);
+            if (_session is null)
+            {
+                throw new InvalidOperationException("Your sign-in expired. Sign in again to continue syncing.");
+            }
+
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _session.AccessToken);
+        }
+
+        return await _http.SendAsync(request, cancellationToken);
+    }
 
     internal void EnsureAuthenticated()
     {
@@ -166,6 +224,31 @@ public sealed class AuthService : IAuthService
 
         var message = await ReadErrorMessageAsync(response, cancellationToken);
         throw new InvalidOperationException(message);
+    }
+
+    private async Task UpdateOwnProfileAsync(string displayName, CancellationToken cancellationToken)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["id"] = _session.User.Id,
+            ["email"] = _session.User.Email,
+            ["last_sign_in_at"] = DateTimeOffset.UtcNow
+        };
+        var resolvedDisplayName = string.IsNullOrWhiteSpace(displayName) ? _session.User.DisplayName : displayName.Trim();
+        if (!string.IsNullOrWhiteSpace(resolvedDisplayName))
+        {
+            payload["display_name"] = resolvedDisplayName;
+        }
+        using var request = CreateRequest(HttpMethod.Post, "rest/v1/profiles?on_conflict=id", authenticated: true);
+        request.Headers.Add("Prefer", "resolution=merge-duplicates,return=minimal");
+        request.Content = JsonContent.Create(new[] { payload }, options: JsonOptions);
+        using var response = await SendAsync(request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
     }
 
     private async Task RefreshSessionAsync(CancellationToken cancellationToken)
@@ -205,9 +288,17 @@ public sealed class AuthService : IAuthService
 
     internal async Task EnsureFreshSessionAsync(CancellationToken cancellationToken)
     {
-        if (_session is not null && SupabaseSessionPolicy.NeedsRefresh(_session, DateTimeOffset.UtcNow))
+        await _refreshLock.WaitAsync(cancellationToken);
+        try
         {
-            await RefreshSessionAsync(cancellationToken);
+            if (_session is not null && SupabaseSessionPolicy.NeedsRefresh(_session, DateTimeOffset.UtcNow))
+            {
+                await RefreshSessionAsync(cancellationToken);
+            }
+        }
+        finally
+        {
+            _refreshLock.Release();
         }
     }
 
@@ -268,13 +359,24 @@ public sealed class AuthService : IAuthService
             var message = error?.Message ?? error?.Msg ?? error?.ErrorDescription ?? error?.Error;
             if (!string.IsNullOrWhiteSpace(message))
             {
-                return message switch
+                var friendly = message switch
                 {
                     var value when value.Contains("Invalid login", StringComparison.OrdinalIgnoreCase) => "That email and password combination was not recognized.",
                     var value when value.Contains("already registered", StringComparison.OrdinalIgnoreCase) => "An account already uses that email. Try signing in instead.",
-                    var value when value.Contains("password", StringComparison.OrdinalIgnoreCase) && value.Contains("least", StringComparison.OrdinalIgnoreCase) => "Choose a password with at least six characters.",
+                    var value when value.Contains("password", StringComparison.OrdinalIgnoreCase) && (value.Contains("least", StringComparison.OrdinalIgnoreCase) || value.Contains("weak", StringComparison.OrdinalIgnoreCase)) => "Choose a stronger password with at least six characters.",
+                    var value when value.Contains("rate limit", StringComparison.OrdinalIgnoreCase) || value.Contains("too many", StringComparison.OrdinalIgnoreCase) => "Too many account requests. Wait a little while, then try again.",
+                    var value when value.Contains("email not confirmed", StringComparison.OrdinalIgnoreCase) => "Confirm your email from the link in your inbox, then sign in.",
                     _ => message
                 };
+                var code = error is not null
+                           && (error.Code.ValueKind == JsonValueKind.String || error.Code.ValueKind == JsonValueKind.Number)
+                    ? error.Code.ToString()
+                    : null;
+                var details = string.IsNullOrWhiteSpace(error?.Details) ? "" : $" Details: {error.Details}";
+                var hint = string.IsNullOrWhiteSpace(error?.Hint) ? "" : $" Hint: {error.Hint}";
+                return string.IsNullOrWhiteSpace(code)
+                    ? friendly
+                    : $"Supabase {code} (HTTP {(int)response.StatusCode}): {friendly}{details}{hint}";
             }
         }
         catch (JsonException)
@@ -287,7 +389,7 @@ public sealed class AuthService : IAuthService
     {
         if (!_config.IsConfigured)
         {
-            throw new InvalidOperationException("Cloud accounts are not configured for this app. You can continue reading as a guest.");
+            throw new InvalidOperationException("Supabase authentication is not configured. Set the HTTPS project URL and public anon key in the server environment.");
         }
     }
 
@@ -305,10 +407,21 @@ public sealed class AuthService : IAuthService
 
     private sealed class AuthError
     {
+        public JsonElement Code { get; set; }
         public string? Message { get; set; }
         public string? Msg { get; set; }
+        public string? Details { get; set; }
+        public string? Hint { get; set; }
         [JsonPropertyName("error_description")]
         public string? ErrorDescription { get; set; }
         public string? Error { get; set; }
+    }
+}
+
+public sealed class EmailConfirmationRequiredException : InvalidOperationException
+{
+    public EmailConfirmationRequiredException()
+        : base("Account created. Check your inbox to confirm your email before signing in.")
+    {
     }
 }

@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { parseEpubArchive, parseImageArchive, sanitizeChapterHtml, splitPlainText } from './local-import-core.js';
-import { putImportedNovel } from './offline-db.js';
+import { init, putImportedNovel } from './offline-db.js';
 
 const bindings = new WeakMap();
 const imageImports = new Map();
@@ -86,7 +86,7 @@ export function prepareImageImportForInterop(imported) {
     };
 }
 
-export async function saveImageImport(token, novel, chapters) {
+export async function saveImageImport(token, novel, chapters, userId) {
     const chapterPages = imageImports.get(token);
     if (!chapterPages || chapterPages.length !== chapters.length) {
         throw new Error('The imported image pages are no longer available. Select the archive again.');
@@ -111,6 +111,7 @@ export async function saveImageImport(token, novel, chapters) {
         });
     }
 
+    await init(userId);
     await putImportedNovel(novel, chapters, imagePages);
     imageImports.delete(token);
 }

@@ -229,12 +229,16 @@ replaceTraps((oldTraps) => ({
 }));
 
 // Scripts/offline-db.js
-var DB_NAME = "novel-reader";
+var DB_PREFIX = "novel-reader-";
 var VERSION = 3;
 var DB_OPEN_TIMEOUT_MS = 1e4;
 var dbPromise;
+var dbName;
 function db() {
-  dbPromise ??= openDB(DB_NAME, VERSION, {
+  if (!dbName) {
+    throw new Error("Sign in before opening offline library storage.");
+  }
+  dbPromise ??= openDB(dbName, VERSION, {
     upgrade(database) {
       if (!database.objectStoreNames.contains("novels")) {
         database.createObjectStore("novels", { keyPath: "id" });
@@ -273,7 +277,18 @@ async function waitForDb() {
     clearTimeout(timeoutId);
   }
 }
-async function init() {
+async function init(userId) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId ?? "")) {
+    throw new Error("A valid signed-in user is required for offline library storage.");
+  }
+  const nextDbName = `${DB_PREFIX}${userId.toLowerCase()}`;
+  if (dbName !== nextDbName) {
+    if (dbPromise) {
+      (await dbPromise).close();
+    }
+    dbPromise = void 0;
+    dbName = nextDbName;
+  }
   await waitForDb();
   await markRunningJobsInterrupted();
   if (navigator.storage && navigator.storage.persist) {

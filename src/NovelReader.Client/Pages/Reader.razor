@@ -20,8 +20,9 @@
     {
         <PageHeader Title="Reader unavailable" Subtitle="The saved chapter could not be loaded from this browser." />
         <p class="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100" role="alert">@_storageError</p>
-        <a href="/" class="mt-4 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-stone-100 dark:hover:bg-zinc-800">Return to Library</a>
+        <a href="/library" class="mt-4 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium hover:bg-stone-100 dark:hover:bg-zinc-800">Return to Library</a>
     }
+
     else
     {
         <PageHeader Title="Chapter not saved" Subtitle="This chapter is not available in this browser." />
@@ -49,7 +50,7 @@ else
                 Chapters
             </button>
             <nav class="hidden min-w-0 flex-1 items-center gap-2 text-sm lg:flex" aria-label="Breadcrumb">
-                <a href="/" class="shrink-0 rounded-lg px-2 py-2 hover:bg-stone-100 dark:hover:bg-zinc-800">Library</a>
+                <a href="/library" class="shrink-0 rounded-lg px-2 py-2 hover:bg-stone-100 dark:hover:bg-zinc-800">Library</a>
                 <span aria-hidden="true">/</span>
                 <a href="@($"/novels/{SourceName}/{NovelId}")" class="min-w-0 truncate rounded-lg px-2 py-2 hover:bg-stone-100 dark:hover:bg-zinc-800">@(_novel?.Title ?? "Novel")</a>
             </nav>
@@ -84,6 +85,13 @@ else
                         </div>
                     </div>
                 </details>
+                <button type="button"
+                        class="inline-flex min-h-11 items-center rounded-lg px-2 text-sm hover:bg-stone-100 sm:px-3 dark:hover:bg-zinc-800"
+                        aria-label="Show keyboard shortcuts"
+                        @onclick="() => _shortcutsOpen = true">
+                    <span class="sm:hidden" aria-hidden="true">?</span>
+                    <span class="hidden sm:inline">Shortcuts</span>
+                </button>
                 <button type="button"
                         class="inline-flex min-h-11 items-center rounded-lg px-2 text-sm hover:bg-stone-100 disabled:opacity-50 sm:px-3 dark:hover:bg-zinc-800"
                         disabled="@(_previous is null)"
@@ -173,7 +181,10 @@ else
                         </form>
                         @if (_bookmarkError is not null)
                         {
-                            <p class="mt-3 text-sm text-red-700 dark:text-red-400" role="alert">@_bookmarkError</p>
+                            <div class="mt-3 flex flex-wrap items-center gap-3" role="alert">
+                                <p class="text-sm text-red-700 dark:text-red-400">@_bookmarkError</p>
+                                <button type="button" class="min-h-10 rounded-lg border border-current px-3 text-xs font-medium" disabled="@_bookmarkBusy" @onclick="RetryBookmarkAsync">Retry</button>
+                            </div>
                         }
                         @if (_bookmarks.Count == 0)
                         {
@@ -217,6 +228,27 @@ else
     </div>
 }
 
+@if (_shortcutsOpen)
+{
+    <div class="fixed inset-0 z-[60] flex items-center justify-center p-4">
+        <button type="button" class="absolute inset-0 bg-black/50" aria-label="Close keyboard shortcuts" @onclick="CloseShortcuts"></button>
+        <section class="relative z-10 w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl dark:border-zinc-700 dark:bg-zinc-900"
+                 role="dialog" aria-modal="true" aria-labelledby="shortcuts-heading">
+            <div class="flex items-start justify-between gap-4">
+                <h2 id="shortcuts-heading" class="font-serif text-2xl font-semibold">Keyboard shortcuts</h2>
+                <button type="button" class="min-h-11 min-w-11 rounded-lg hover:bg-stone-100 dark:hover:bg-zinc-800"
+                        aria-label="Close keyboard shortcuts" @onclick="CloseShortcuts">×</button>
+            </div>
+            <dl class="mt-5 space-y-3 text-sm">
+                <div class="flex justify-between gap-4"><dt>Previous chapter</dt><dd><kbd>←</kbd></dd></div>
+                <div class="flex justify-between gap-4"><dt>Next chapter</dt><dd><kbd>→</kbd></dd></div>
+                <div class="flex justify-between gap-4"><dt>Find a chapter</dt><dd><kbd>/</kbd></dd></div>
+                <div class="flex justify-between gap-4"><dt>Close a drawer or this panel</dt><dd><kbd>Esc</kbd></dd></div>
+            </dl>
+        </section>
+    </div>
+}
+
 @if (_drawerOpen)
 {
     <div class="fixed inset-0 z-50 lg:hidden">
@@ -245,6 +277,7 @@ else
     public string? ChapterId { get; set; }
 
     private bool _drawerOpen;
+    private bool _shortcutsOpen;
     private bool _missing;
     private bool _focusMobileFilter;
     private bool _verticalScrollMode;
@@ -276,6 +309,9 @@ else
     private string? _editingBookmarkId;
     private string _editingBookmarkNote = "";
     private string? _bookmarkError;
+    private string? _bookmarkRetryKind;
+    private string? _retryBookmarkId;
+    private string _retryBookmarkNote = "";
     private bool _bookmarkBusy;
     private string ReaderClass => _readingTheme switch
     {
@@ -441,7 +477,15 @@ else
         switch (key)
         {
             case "Escape":
-                CloseDrawer();
+                if (_shortcutsOpen)
+                {
+                    CloseShortcuts();
+                }
+                else
+                {
+                    CloseDrawer();
+                }
+                await InvokeAsync(StateHasChanged);
                 break;
             case "ArrowLeft":
                 if (_imagePageUrls.Count > 0)
@@ -522,22 +566,60 @@ else
     {
         _bookmarks = [];
         var cloudId = _novel?.CloudId;
-        if (!Auth.IsSignedIn || string.IsNullOrWhiteSpace(cloudId) || !Network.IsOnline)
+        if (!Auth.IsSignedIn || string.IsNullOrWhiteSpace(cloudId))
         {
             return;
         }
 
-        try
+        if (Network.IsOnline)
         {
-            _bookmarks = (await Cloud.GetBookmarksAsync(cloudId)).ToList();
+            try
+            {
+                _bookmarks = (await Cloud.GetBookmarksAsync(cloudId)).ToList();
+            }
+            catch (InvalidOperationException ex)
+            {
+                _bookmarkError = ex.Message;
+                _bookmarkRetryKind = "load";
+            }
+            catch (HttpRequestException)
+            {
+                _bookmarkError = "Bookmarks could not be reached. Try again when you’re back online.";
+                _bookmarkRetryKind = "load";
+            }
         }
-        catch (InvalidOperationException ex)
+
+        var actions = await Store.GetPendingSyncActionsAsync();
+        foreach (var action in actions.Where(item =>
+                     item.OwnerId?.Equals(Auth.UserId, StringComparison.OrdinalIgnoreCase) == true
+                     && (item.NovelCloudId ?? (item.Kind == "add-bookmark" ? item.CloudId : null))
+                         ?.Equals(cloudId, StringComparison.OrdinalIgnoreCase) == true)
+                 .OrderBy(item => item.CreatedUtc))
         {
-            _bookmarkError = ex.Message;
-        }
-        catch (HttpRequestException)
-        {
-            _bookmarkError = "Bookmarks could not be reached. Try again when you’re back online.";
+            switch (action.Kind)
+            {
+                case "add-bookmark":
+                    _bookmarks.Add(new CloudBookmark
+                    {
+                        Id = $"pending:{action.Id}",
+                        UserId = Auth.UserId!,
+                        NovelId = cloudId,
+                        ChapterIndex = action.ChapterIndex ?? 0,
+                        Note = action.Note ?? "",
+                        CreatedAt = action.CreatedUtc
+                    });
+                    break;
+                case "update-bookmark":
+                    var edited = _bookmarks.FirstOrDefault(bookmark => bookmark.Id == action.CloudId);
+                    if (edited is not null)
+                    {
+                        edited.Note = action.Note ?? "";
+                    }
+                    break;
+                case "delete-bookmark":
+                    _bookmarks.RemoveAll(bookmark => bookmark.Id == action.CloudId);
+                    break;
+            }
         }
     }
 
@@ -572,24 +654,44 @@ else
         {
             return;
         }
-        if (!Network.IsOnline)
-        {
-            _bookmarkError = "Connect to the internet to save a cloud bookmark.";
-            return;
-        }
-
         _bookmarkBusy = true;
         _bookmarkError = null;
+        var note = _newBookmarkNote.Trim();
+        _bookmarkRetryKind = "add";
+        _retryBookmarkNote = note;
         try
         {
-            await Cloud.AddBookmarkAsync(_novel.CloudId, _chapter.Index, _newBookmarkNote.Trim());
+            if (!Network.IsOnline)
+            {
+                await QueueBookmarkActionAsync("add-bookmark", _novel.CloudId, _chapter.Index, note);
+                _bookmarkRetryKind = "sync";
+                _bookmarkError = "Bookmark saved on this device and queued for sync.";
+                _newBookmarkNote = "";
+                await LoadBookmarksAsync();
+                return;
+            }
+
+            await Cloud.AddBookmarkAsync(_novel.CloudId, _chapter.Index, note);
+            _bookmarkRetryKind = null;
             _newBookmarkNote = "";
             await LoadBookmarksAsync();
             Toast.Show("Bookmark saved to your cloud library.");
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        catch (HttpRequestException)
+        {
+            await QueueBookmarkActionAsync("add-bookmark", _novel.CloudId, _chapter.Index, note);
+            _bookmarkRetryKind = "sync";
+            _bookmarkError = "The cloud request failed. Your bookmark is saved here and queued for retry.";
+            _newBookmarkNote = "";
+            await LoadBookmarksAsync();
+        }
+        catch (InvalidOperationException ex)
         {
             _bookmarkError = ex.Message;
+        }
+        catch (JSException)
+        {
+            _bookmarkError = "The bookmark could not be saved or queued in browser storage.";
         }
         finally
         {
@@ -614,16 +716,52 @@ else
     {
         _bookmarkBusy = true;
         _bookmarkError = null;
+        var note = _editingBookmarkNote.Trim();
+        _bookmarkRetryKind = "update";
+        _retryBookmarkId = id;
+        _retryBookmarkNote = note;
         try
         {
-            await Cloud.UpdateBookmarkAsync(id, _editingBookmarkNote.Trim());
+            if (id.StartsWith("pending:", StringComparison.Ordinal))
+            {
+                var pendingId = id["pending:".Length..];
+                var actions = await Store.GetPendingSyncActionsAsync();
+                var pending = actions.FirstOrDefault(action => action.Id == pendingId && action.Kind == "add-bookmark");
+                if (pending is null)
+                {
+                    throw new InvalidOperationException("The queued bookmark is no longer available.");
+                }
+                pending.Note = note;
+                await Store.EnqueueSyncActionAsync(pending);
+                _bookmarkRetryKind = "sync";
+            }
+            else if (!Network.IsOnline)
+            {
+                await QueueBookmarkActionAsync("update-bookmark", id, null, note);
+                _bookmarkRetryKind = "sync";
+            }
+            else
+            {
+                await Cloud.UpdateBookmarkAsync(id, note);
+                _bookmarkRetryKind = null;
+            }
             CancelBookmarkEdit();
             await LoadBookmarksAsync();
             Toast.Show("Bookmark note updated.");
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        catch (HttpRequestException)
+        {
+            await QueueBookmarkActionAsync("update-bookmark", id, null, note);
+            _bookmarkRetryKind = "sync";
+            _bookmarkError = "The cloud request failed. Your note is saved here and queued for retry.";
+        }
+        catch (InvalidOperationException ex)
         {
             _bookmarkError = ex.Message;
+        }
+        catch (JSException)
+        {
+            _bookmarkError = "The updated note could not be saved or queued in browser storage.";
         }
         finally
         {
@@ -639,17 +777,48 @@ else
             return;
         }
 
+        await DeleteBookmarkConfirmedAsync(bookmark);
+    }
+
+    private async Task DeleteBookmarkConfirmedAsync(CloudBookmark bookmark)
+    {
         _bookmarkBusy = true;
         _bookmarkError = null;
+        _bookmarkRetryKind = "delete";
+        _retryBookmarkId = bookmark.Id;
         try
         {
-            await Cloud.DeleteBookmarkAsync(bookmark.Id);
+            if (bookmark.Id.StartsWith("pending:", StringComparison.Ordinal))
+            {
+                await Store.DeletePendingSyncActionAsync(bookmark.Id["pending:".Length..]);
+                _bookmarkRetryKind = null;
+            }
+            else if (!Network.IsOnline)
+            {
+                await QueueBookmarkActionAsync("delete-bookmark", bookmark.Id, null, null);
+                _bookmarkRetryKind = "sync";
+            }
+            else
+            {
+                await Cloud.DeleteBookmarkAsync(bookmark.Id);
+                _bookmarkRetryKind = null;
+            }
             await LoadBookmarksAsync();
-            Toast.Show("Bookmark deleted.");
+            Toast.Show(_bookmarkRetryKind == "sync" ? "Bookmark deletion queued for sync." : "Bookmark deleted.");
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        catch (HttpRequestException)
+        {
+            await QueueBookmarkActionAsync("delete-bookmark", bookmark.Id, null, null);
+            _bookmarkRetryKind = "sync";
+            _bookmarkError = "The cloud request failed. Deletion is queued for retry.";
+        }
+        catch (InvalidOperationException ex)
         {
             _bookmarkError = ex.Message;
+        }
+        catch (JSException)
+        {
+            _bookmarkError = "The bookmark could not be deleted or queued in browser storage.";
         }
         finally
         {
@@ -657,7 +826,68 @@ else
         }
     }
 
+    private async Task QueueBookmarkActionAsync(string kind, string cloudId, int? chapterIndex, string? note)
+    {
+        if (Auth.UserId is null)
+        {
+            throw new InvalidOperationException("Sign in again before saving bookmarks.");
+        }
+
+        await Store.EnqueueSyncActionAsync(new PendingSyncAction
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Kind = kind,
+            CloudId = cloudId,
+            OwnerId = Auth.UserId,
+            NovelCloudId = _novel?.CloudId,
+            ChapterIndex = chapterIndex,
+            Note = note,
+            CreatedUtc = DateTimeOffset.UtcNow
+        });
+    }
+
+    private async Task RetryBookmarkAsync()
+    {
+        if (_bookmarkRetryKind == "sync")
+        {
+            await Sync.SyncAsync();
+            if (Sync.Status == "error")
+            {
+                _bookmarkError = Sync.ErrorMessage ?? "Bookmark sync failed. Try again.";
+                return;
+            }
+            _bookmarkError = null;
+            await LoadBookmarksAsync();
+        }
+        else if (_bookmarkRetryKind == "load")
+        {
+            _bookmarkError = null;
+            await LoadBookmarksAsync();
+        }
+        else if (_bookmarkRetryKind == "add")
+        {
+            _newBookmarkNote = _retryBookmarkNote;
+            await AddBookmarkAsync();
+        }
+        else if (_bookmarkRetryKind == "update" && _retryBookmarkId is not null)
+        {
+            _editingBookmarkId = _retryBookmarkId;
+            _editingBookmarkNote = _retryBookmarkNote;
+            await UpdateBookmarkAsync(_retryBookmarkId);
+        }
+        else if (_bookmarkRetryKind == "delete" && _retryBookmarkId is not null)
+        {
+            var bookmark = _bookmarks.FirstOrDefault(item => item.Id == _retryBookmarkId);
+            if (bookmark is not null)
+            {
+                await DeleteBookmarkConfirmedAsync(bookmark);
+            }
+        }
+    }
+
     private void CloseDrawer() => _drawerOpen = false;
+
+    private void CloseShortcuts() => _shortcutsOpen = false;
 
     public async ValueTask DisposeAsync()
     {

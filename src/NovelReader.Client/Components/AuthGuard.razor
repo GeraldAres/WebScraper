@@ -1,0 +1,105 @@
+@implements IDisposable
+@inject AuthService Auth
+@inject NavigationManager Navigation
+
+@if (!Auth.IsInitialized)
+{
+    <main class="mx-auto flex min-h-dvh max-w-xl items-center px-6">
+        <p role="status" aria-live="polite">Checking your account…</p>
+    </main>
+}
+else if (!Auth.IsConfigured)
+{
+    <main class="mx-auto flex min-h-dvh max-w-xl flex-col justify-center px-6">
+        <BrandMark />
+        <h1 class="mt-8 font-serif text-3xl font-semibold">Account service unavailable</h1>
+        <p class="mt-3 text-sm leading-6 text-stone-600 dark:text-stone-300">
+            Supabase is not configured for this deployment. Set the HTTPS project URL and public anon key on the server, then reload this page.
+        </p>
+    </main>
+}
+else if (_isPublic || Auth.IsSignedIn)
+{
+    <RouteView RouteData="RouteData" DefaultLayout="typeof(Layout.MainLayout)" />
+}
+else
+{
+    <main class="mx-auto flex min-h-dvh max-w-xl items-center px-6">
+        <p role="status" aria-live="polite">Redirecting to sign in…</p>
+    </main>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public RouteData RouteData { get; set; } = default!;
+
+    private bool _isPublic;
+
+    protected override void OnInitialized()
+    {
+        Auth.Changed += OnAuthChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+        UpdateRouteState();
+    }
+
+    protected override void OnParametersSet() => UpdateRouteState();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Auth.InitializeAsync();
+        }
+
+        RedirectIfNeeded();
+    }
+
+    private void UpdateRouteState()
+    {
+        _isPublic = AuthRoutePolicy.IsPublicPath(Navigation.ToBaseRelativePath(Navigation.Uri));
+    }
+
+    private void RedirectIfNeeded()
+    {
+        if (!Auth.IsInitialized || !Auth.IsConfigured)
+        {
+            return;
+        }
+
+        var relative = Navigation.ToBaseRelativePath(Navigation.Uri);
+        if (!Auth.IsSignedIn && !_isPublic)
+        {
+            Navigation.NavigateTo($"/signin?returnUrl={Uri.EscapeDataString(relative)}", replace: true);
+        }
+        else if (Auth.IsSignedIn && (_isPublic && relative.StartsWith("signin", StringComparison.OrdinalIgnoreCase)
+                                      || _isPublic && relative.StartsWith("signup", StringComparison.OrdinalIgnoreCase)))
+        {
+            var returnUrl = Navigation.Uri.Contains("returnUrl=", StringComparison.OrdinalIgnoreCase)
+                ? Uri.UnescapeDataString(Navigation.Uri[(Navigation.Uri.IndexOf("returnUrl=", StringComparison.OrdinalIgnoreCase) + 10)..].Split('&')[0])
+                : null;
+            Navigation.NavigateTo(AuthRoutePolicy.GetSafeReturnUrl(returnUrl) ?? "/library", replace: true);
+        }
+    }
+
+    private void OnAuthChanged() => InvokeAsync(() =>
+    {
+        StateHasChanged();
+        RedirectIfNeeded();
+    });
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        UpdateRouteState();
+        _ = InvokeAsync(() =>
+        {
+            StateHasChanged();
+            RedirectIfNeeded();
+        });
+    }
+
+    public void Dispose()
+    {
+        Auth.Changed -= OnAuthChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}

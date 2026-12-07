@@ -11,6 +11,7 @@
 @inject IJSRuntime JS
 @inject ISyncService Sync
 @inject IToastService Toast
+@inject AuthService Auth
 
 <PageTitle>Add Novel · @AppInfo.ShortName</PageTitle>
 <PageHeader Title="Add Novel" Subtitle="Add a public-domain novel from Gutenberg or Wikisource." />
@@ -218,7 +219,7 @@
                     throw new InvalidDataException("The image archive could not be prepared for storage.");
                 }
 
-                await _importModule!.InvokeVoidAsync("saveImageImport", imported.ImageImportToken, novel, chapters);
+                await _importModule!.InvokeVoidAsync("saveImageImport", imported.ImageImportToken, novel, chapters, Auth.UserId);
             }
             else
             {

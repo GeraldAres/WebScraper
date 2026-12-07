@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace NovelReader.Client.Models;
@@ -33,6 +34,16 @@ public sealed class SupabaseUser
 
     [JsonPropertyName("email")]
     public string? Email { get; set; }
+
+    [JsonPropertyName("user_metadata")]
+    public Dictionary<string, JsonElement>? UserMetadata { get; set; }
+
+    public string? DisplayName =>
+        UserMetadata is not null
+        && UserMetadata.TryGetValue("display_name", out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 }
 
 public sealed class CloudNovel

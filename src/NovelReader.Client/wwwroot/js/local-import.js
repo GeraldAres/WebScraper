@@ -2925,11 +2925,16 @@ replaceTraps((oldTraps) => ({
 }));
 
 // Scripts/offline-db.js
-var DB_NAME = "novel-reader";
+var DB_PREFIX = "novel-reader-";
 var VERSION = 3;
+var DB_OPEN_TIMEOUT_MS = 1e4;
 var dbPromise;
+var dbName;
 function db() {
-  dbPromise ??= openDB(DB_NAME, VERSION, {
+  if (!dbName) {
+    throw new Error("Sign in before opening offline library storage.");
+  }
+  dbPromise ??= openDB(dbName, VERSION, {
     upgrade(database) {
       if (!database.objectStoreNames.contains("novels")) {
         database.createObjectStore("novels", { keyPath: "id" });
@@ -2952,6 +2957,55 @@ function db() {
     }
   });
   return dbPromise;
+}
+async function waitForDb() {
+  let timeoutId;
+  try {
+    return await Promise.race([
+      db(),
+      new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new Error("IndexedDB upgrade is blocked by another open app tab. Close or refresh older tabs, then try again."));
+        }, DB_OPEN_TIMEOUT_MS);
+      })
+    ]);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+async function init(userId) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId ?? "")) {
+    throw new Error("A valid signed-in user is required for offline library storage.");
+  }
+  const nextDbName = `${DB_PREFIX}${userId.toLowerCase()}`;
+  if (dbName !== nextDbName) {
+    if (dbPromise) {
+      (await dbPromise).close();
+    }
+    dbPromise = void 0;
+    dbName = nextDbName;
+  }
+  await waitForDb();
+  await markRunningJobsInterrupted();
+  if (navigator.storage && navigator.storage.persist) {
+    try {
+      return await navigator.storage.persist();
+    } catch (error) {
+      console.warn("Persistent browser storage request failed.", error);
+    }
+  }
+  return false;
+}
+async function markRunningJobsInterrupted() {
+  const database = await db();
+  const jobs = await database.getAll("jobs");
+  for (const job of jobs) {
+    if (job.status === "running") {
+      job.status = "interrupted";
+      job.finishedUtc = (/* @__PURE__ */ new Date()).toISOString();
+      await database.put("jobs", job);
+    }
+  }
 }
 async function putImportedNovel(novel, chapters, imagePages = []) {
   const database = await db();
@@ -3036,7 +3090,7 @@ function prepareImageImportForInterop(imported) {
     }))
   };
 }
-async function saveImageImport(token, novel, chapters) {
+async function saveImageImport(token, novel, chapters, userId) {
   const chapterPages = imageImports.get(token);
   if (!chapterPages || chapterPages.length !== chapters.length) {
     throw new Error("The imported image pages are no longer available. Select the archive again.");
@@ -3059,6 +3113,7 @@ async function saveImageImport(token, novel, chapters) {
       });
     });
   }
+  await init(userId);
   await putImportedNovel(novel, chapters, imagePages);
   imageImports.delete(token);
 }

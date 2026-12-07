@@ -7,9 +7,11 @@
 - Use Tailwind CSS through the npm CLI, bundled locally in `wwwroot/css`; do not use CDN or CSS-in-JS.
 - Use IndexedDB through the thin `offline-db.js` interop module and the locally bundled `idb` package.
 - Use PWA manifest and service worker shell caching.
-- Keep IndexedDB as the offline source of truth for guests and signed-in users; signed-in text libraries sync directly to Supabase Auth/PostgREST from the Blazor WASM client.
-- Read only public Supabase URL/anon-key configuration from `/api/config`; use environment variables in production and .NET user-secrets locally. RLS is mandatory on every table; never use/store `service_role`.
+- Require Supabase authentication for all library, add, detail, reader, and settings routes; only landing, sign-in, and create-account are public. Use the existing `AuthService` and `AuthGuard`; never reintroduce guest/local-only mode.
+- Keep IndexedDB as the offline source of truth in a separate database keyed by authenticated user ID; signed-in text libraries sync directly to Supabase Auth/PostgREST from the Blazor WASM client.
+- Read only the public HTTPS Supabase project API URL and anon key from `/api/config`; never use a PostgreSQL connection string or database password in this app. Use environment variables in production and .NET user-secrets locally. RLS is mandatory on every table; never use/store `service_role`.
 - Keep Supabase schema/policies in `supabase/schema.sql`. The server remains the only place that performs remote scraping.
+- Signup sends display-name metadata. The `profiles` table is populated by the Auth trigger/backfill and updated only through safe, owner-scoped paths. Local novel IDs are source keys; `CloudId` holds the generated UUID used by relational cloud rows.
 - Self-host Lora and Inter assets under `wwwroot/fonts`; do not load fonts, scripts, or styles from a CDN.
 - Use xUnit and bUnit for tests.
 - Deploy through the Dockerfile and deployment documentation.
@@ -65,8 +67,8 @@
 - Reader: centered prose, desktop sidebar or mobile drawer, sticky controls.
 - Support Left/Right arrows, Escape, slash-to-filter, visible focus rings, and keyboard labels.
 - Persist class-based dark mode.
-- Provide Library, Add Novel, Novel Detail, Reader, and Settings pages.
-- Add Novel supports remote lookup and browser-local EPUB/TXT/CBZ/ZIP import; local import must work without network access.
+- Provide public landing/sign-in/create-account pages plus protected Library, Add Novel, Novel Detail, Reader, and Settings pages.
+- Add Novel supports remote lookup and browser-local EPUB/TXT/CBZ/ZIP import; once signed in, file import must work without network access.
 
 ## Not in Scope
 

@@ -49,7 +49,7 @@ public sealed class CloudSyncService : ISyncService, IDisposable
     {
         if (!_auth.IsConfigured || !_auth.IsSignedIn)
         {
-            SetStatus(_network.IsOnline ? "guest" : "offline", null);
+            SetStatus(_network.IsOnline ? "signed-out" : "offline", null);
             return;
         }
         if (!_network.IsOnline)
@@ -65,10 +65,10 @@ public sealed class CloudSyncService : ISyncService, IDisposable
             await _auth.EnsureFreshSessionAsync(cancellationToken);
             if (!_auth.IsSignedIn)
             {
-                SetStatus("guest", null);
+                SetStatus("signed-out", null);
                 return;
             }
-            await FlushPendingDeletesAsync(cancellationToken);
+            await FlushPendingActionsAsync(cancellationToken);
             await MergeLibrariesAsync(cancellationToken);
             await MergeProgressAsync(cancellationToken);
             SetStatus("synced", null);
@@ -115,14 +115,34 @@ public sealed class CloudSyncService : ISyncService, IDisposable
         await SyncAsync(cancellationToken);
     }
 
-    private async Task FlushPendingDeletesAsync(CancellationToken cancellationToken)
+    private async Task FlushPendingActionsAsync(CancellationToken cancellationToken)
     {
         var actions = await _offline.GetPendingSyncActionsAsync();
         foreach (var action in actions.Where(item =>
-                     item.Kind == "delete-novel"
-                     && item.OwnerId?.Equals(_auth.UserId, StringComparison.OrdinalIgnoreCase) == true))
+                     item.OwnerId?.Equals(_auth.UserId, StringComparison.OrdinalIgnoreCase) == true)
+                 .OrderBy(item => item.CreatedUtc))
         {
-            await _cloud.DeleteNovelAsync(action.CloudId, cancellationToken);
+            switch (action.Kind)
+            {
+                case "delete-novel":
+                    await _cloud.DeleteNovelAsync(action.CloudId, cancellationToken);
+                    break;
+                case "add-bookmark":
+                    if (action.NovelCloudId is null || action.ChapterIndex is null)
+                    {
+                        throw new InvalidOperationException("A queued bookmark is missing its novel or chapter.");
+                    }
+                    await _cloud.AddBookmarkAsync(action.NovelCloudId, action.ChapterIndex.Value, action.Note ?? "", cancellationToken);
+                    break;
+                case "update-bookmark":
+                    await _cloud.UpdateBookmarkAsync(action.CloudId, action.Note ?? "", cancellationToken);
+                    break;
+                case "delete-bookmark":
+                    await _cloud.DeleteBookmarkAsync(action.CloudId, cancellationToken);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unknown queued cloud operation: {action.Kind}.");
+            }
             await _offline.DeletePendingSyncActionAsync(action.Id);
         }
     }
@@ -196,14 +216,7 @@ public sealed class CloudSyncService : ISyncService, IDisposable
             await _offline.PutNovelAsync(local);
             foreach (var chapter in cloudChapters.Where(item => !string.IsNullOrEmpty(item.Content)))
             {
-                await _offline.PutChapterAsync(new StoredChapter
-                {
-                    NovelId = local.Id,
-                    ChapterId = chapter.ChapterIndex.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    Index = chapter.ChapterIndex,
-                    Title = chapter.Title,
-                    Html = chapter.Content
-                });
+                await _offline.PutChapterAsync(StoredChapter.FromCloud(chapter, local.Id));
             }
             local.DownloadedCount = (await _offline.GetChaptersForNovelAsync(local.Id)).Count;
             await _offline.PutNovelAsync(local);
